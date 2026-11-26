@@ -175,6 +175,26 @@ table.w tr{cursor:pointer}
   .vgrid .tt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .rot,.vnote{display:none}
 }
+/* --- Volées : détail salle --- */
+.vdh{display:flex;flex-direction:column;gap:3px;font-size:15px}
+.seg.vdv{margin:0 0 10px}.seg.vdv button{display:flex;flex-direction:column;align-items:center;gap:0;padding:5px 0;line-height:1.25}
+.seg.vdv button small{font-size:11px;color:var(--muted);font-weight:500}
+.vkpi{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.vk{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:8px 10px}
+.vk .l{font-size:11px;color:var(--muted)}.vk .v{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}.vk .u{font-size:11px;color:var(--muted);font-weight:500}
+.vgrid .pw.vdb,.vdb{position:relative;height:190px}
+.pw.vdl{height:190px}
+.pw svg{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y}
+.plot .pband{fill:var(--wash)}
+.plot .pl{font-size:9px;fill:var(--muted)}
+.plot .bv{font-size:9px;font-weight:600;fill:var(--ink2)}
+.vlink{color:inherit;text-decoration:underline;text-decoration-style:dotted;cursor:pointer}
+.plot .vm{cursor:pointer}
+@media (orientation: landscape){
+  .vkpi{grid-template-columns:repeat(5,1fr)}
+  .vgrid.vdc{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .pw.vdl{height:max(150px,calc(100dvh - 330px))}
+}
 </style>
 </head>
 <body>
@@ -227,6 +247,11 @@ const EN = {
  'Volées':'Flushes','Blanc':'White','Brun':'Brown','sem.':'wk','objectif':'target','tendance (moyenne des salles)':'trend (room average)',
  'Touchez une semaine pour le détail':'Tap a week for details','en cours':'in progress','aucune volée':'no flush',
  'Tournez le téléphone à l’horizontale pour voir les deux graphes côte à côte.':'Turn the phone sideways to see both charts side by side.',
+ 'Culture inconnue pour ce point':'Unknown crop for this point','Recovery → fin Pin 1 (salle P), puis salle H jusqu’au début de Flush 1':'Recovery → end of Pin 1 (P room), then H room until Flush 1 starts',
+ 'Irrigation Pin 2 → fin Flush 2':'Pin 2 irrigation → end of Flush 2','Irrigation Pin 3 → fin Flush 3':'Pin 3 irrigation → end of Flush 3','Touchez le graphe pour les valeurs':'Tap the chart for values',
+ 'le':'on','fin':'end','total':'total','Champ./m²':'Mush./m²','champ./m²':'mush./m²','g / champ.':'g / mush.','Jours de cueille':'Picking days','Kg/m² / jour cueilli':'Kg/m² per picking day',
+ 'Production':'Production','par jour':'per day','Touchez une barre pour le détail':'Tap a bar for details','pas de cueille':'no picking','Température':'Temperature',
+ 'HD et humidité extérieure':'Moisture deficit and outside humidity','HD (déficit)':'HD (deficit)','Humidité absolue ext.':'Outside absolute humidity','Ext.':'Out.','Pas de données climat pour cette volée':'No climate data for this flush',
  'help_vol':'Week = picking week (the week the flush gave the most mushrooms). One point per room once the flush is finished; “…” = flush in progress, not shown yet. Ridder counts, 580 m² per room.'
 };
 const t = k => (LANG==='en' && EN[k]!=null) ? EN[k] : k;
@@ -328,28 +353,134 @@ function volChart(s,wks,rows,max,obj){
     if(d) el('path',{d,class:'tr',stroke:`var(--t${f})`},svg); });
   wks.forEach((w,i)=>{
     const r=rows.filter(q=>q[0]===w&&q[5]).sort((a,b)=>b[4]-a[4]); const used={1:[],'-1':[]};
-    r.forEach(q=>{ const cy=y(q[4]); el('circle',{cx:x(i),cy,r:4,fill:`var(--v${q[3]})`,class:'dot'},svg);
+    r.forEach(q=>{ const cy=y(q[4]); const g=el('g',{class:'vm','data-vr':q[1]+'|'+(q[7]||'')+'|'+q[3]},svg); el('circle',{cx:x(i),cy,r:11,fill:'transparent'},g); el('circle',{cx:x(i),cy,r:4,fill:`var(--v${q[3]})`,class:'dot'},g);
       const free=sd=>used[sd].every(v=>Math.abs(v-cy)>=10); let sd=free(1)?1:free(-1)?-1:null, ly=cy;
       if(sd===null){ sd=1; while(!used[1].every(v=>Math.abs(v-ly)>=10)) ly+=10; } used[sd].push(ly);
-      el('text',{x:x(i)+sd*7,y:ly+3,'text-anchor':sd>0?'start':'end',class:'rl',fill:`var(--v${q[3]})`},svg).textContent=wks.length<=6?q[1]:q[1].slice(1); });
+      el('text',{x:x(i)+sd*7,y:ly+3,'text-anchor':sd>0?'start':'end',class:'rl',fill:`var(--v${q[3]})`},g).textContent=wks.length<=6?q[1]:q[1].slice(1); });
     if(rows.some(q=>q[0]===w&&!q[5])) el('text',{x:x(i),y:T+ph-4,'text-anchor':'middle',class:'pend'},svg).textContent='…';
   });
   const tt=$('#tt'+s);
   const show=i=>{ if(i==null){ cross.setAttribute('visibility','hidden'); tt.textContent=t('Touchez une semaine pour le détail'); return; }
     cross.setAttribute('x1',x(i)); cross.setAttribute('x2',x(i)); cross.setAttribute('visibility','visible');
     const w=wks[i], parts=[1,2,3].map(f=>{ const r=rows.filter(q=>q[0]===w&&q[3]===f); if(!r.length) return '';
-      return (LANG==='en'?'F':'V')+f+' '+r.map(q=>esc(q[1])+' '+(q[5]?'<b>'+fmt.n(q[4])+'</b>':t('en cours'))).join(', '); }).filter(Boolean);
+      return (LANG==='en'?'F':'V')+f+' '+r.map(q=>'<a class="vlink" data-vr="'+esc(q[1])+'|'+esc(q[7]||'')+'|'+q[3]+'">'+esc(q[1])+'</a> '+(q[5]?'<b>'+fmt.n(q[4])+'</b>':t('en cours'))).join(', '); }).filter(Boolean);
     tt.innerHTML='<b>'+(LANG==='en'?'W':'S')+w.slice(-2)+'</b> · '+(parts.length?parts.join(' · '):t('aucune volée')); };
   show(VOL.sel[s]);
-  svg.onpointerdown=e=>{ const rc=svg.getBoundingClientRect(), px=(e.clientX-rc.left)*W/rc.width; let i=Math.floor((px-Lm)/pw*wks.length); VOL.sel[s]=Math.max(0,Math.min(wks.length-1,i)); volChart(s,wks,rows,max,obj); };
+  tt.onclick=e=>{ const a=e.target.closest('[data-vr]'); if(a) openVD(a.dataset.vr); };
+  svg.onpointerdown=e=>{ const hit=e.target.closest&&e.target.closest('[data-vr]'); if(hit){ openVD(hit.dataset.vr); return; } const rc=svg.getBoundingClientRect(), px=(e.clientX-rc.left)*W/rc.width; let i=Math.floor((px-Lm)/pw*wks.length); VOL.sel[s]=Math.max(0,Math.min(wks.length-1,i)); volChart(s,wks,rows,max,obj); };
 }
-let volRT=null; const volRedraw=()=>{ if(state.view!=='volees'||state.room) return; clearTimeout(volRT); volRT=setTimeout(drawVolees,60); };
+let volRT=null; const volRedraw=()=>{ if(state.view!=='volees'||state.room) return; clearTimeout(volRT); volRT=setTimeout(()=>VD.cur?drawVD():drawVolees(),60); };
 window.addEventListener('resize', volRedraw); if(window.ResizeObserver) new ResizeObserver(volRedraw).observe(main);
+
+// ---------- Volées : détail d'une salle (production par jour + climat de la volée) ----------
+const VD = { cur:null, cache:{}, loading:false, error:null };
+function openVD(s){ const p=String(s).split('|'); VD.cur={ room:p[0], cw:p[1]||'', v:+p[2]||1 }; VD.error=null; VD.sel=null; window.scrollTo(0,0); render(); }
+async function loadVD(force){
+  const c=VD.cur; if(!c||VD.loading) return; const key=c.room+'|'+c.cw;
+  if(!force && VD.cache[key] && Date.now()-VD.cache[key].at<10*60e3) return;
+  if(!c.cw){ VD.error=t('Culture inconnue pour ce point'); render(); return; }
+  VD.loading=true; render();
+  try{
+    const r=await fetch(`${API}?voldet=1&k=${encodeURIComponent(KEY)}&room=${encodeURIComponent(c.room)}&cw=${encodeURIComponent(c.cw)}`,{cache:'no-store'});
+    if(!r.ok){ const b=await r.json().catch(()=>({})); throw new Error(b.error||(t('Erreur')+' '+r.status)); }
+    VD.cache[key]={ at:Date.now(), d:await r.json() }; VD.error=null;
+  }catch(e){ VD.error=e.message||String(e); }
+  VD.loading=false; render();
+}
+const vdBrown = r => ['H09','H10','H11','H12'].includes(r);
+const vdDay = s => new Date(s+'T12:00:00Z');
+const vdDM = ts => new Date(ts).toLocaleDateString(L(),{day:'2-digit',month:'2-digit',timeZone:TZ});
+const vdDMH = ts => new Date(ts).toLocaleString(L(),{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:TZ});
+function vdFlushStats(d,f){ const r=(d.days||[]).filter(x=>x[1]===f); const kg=r.reduce((a,x)=>a+x[2],0), n=r.reduce((a,x)=>a+x[3],0);
+  return { kg, n, days:r.length, g:n?kg/n*1000:null, d0:r.length?r[0][0]:null, d1:r.length?r[r.length-1][0]:null }; }
+function viewVD(){
+  const c=VD.cur, e=VD.cache[c.room+'|'+c.cw];
+  if(!e){ if(!VD.loading&&!VD.error) setTimeout(()=>loadVD(),0); return VD.error?`<div class="err">${esc(VD.error)}</div>`:`<div class="empty"><span class="spin"></span></div>`; }
+  const d=e.d, v=c.v, s=vdFlushStats(d,v), tot=[1,2,3].reduce((a,f)=>a+vdFlushStats(d,f).kg,0);
+  const VL=LANG==='en'?'F':'V', VN=LANG==='en'?'Flush':'Volée';
+  const tile=(l,val,u)=>`<div class="vk"><div class="l">${l}</div><div class="v">${val}${u?`<span class="u"> ${u}</span>`:''}</div></div>`;
+  const pts=(d.win||{})[v]||[];
+  let wtxt='';
+  if(pts.length){ const rooms=[...new Set(pts.map(p=>p[0]))]; const a=pts[0][1]*1000, b=pts[pts.length-1][1]*1000;
+    wtxt = `${rooms.join(' → ')} · ${vdDMH(a)} → ${vdDMH(b)}`; }
+  const wdef = {1:t('Recovery → fin Pin 1 (salle P), puis salle H jusqu’au début de Flush 1'),2:t('Irrigation Pin 2 → fin Flush 2'),3:t('Irrigation Pin 3 → fin Flush 3')}[v];
+  const card=(id,title,leg)=>`<div class="card chart"><h3>${title}</h3><div class="tt" id="tt${id}">${t('Touchez le graphe pour les valeurs')}</div><div class="pw vdl"><svg class="plot" id="${id}"></svg></div><div class="legend">${leg}</div></div>`;
+  const lg=(col,txt,dash)=>`<span><i class="${dash?'dash':''}" style="border-color:${col}"></i>${txt}</span>`;
+  return `${VD.error?`<div class="err">${esc(VD.error)}</div>`:''}
+  <div class="card vdh"><div><b>${esc(c.room)}</b> · ${t(vdBrown(c.room)?'Brun':'Blanc')} · ${t('culture')} ${esc(c.cw.replace(/^\d{4}-S/, LANG==='en'?'W':'S'))}</div>
+    <div class="small muted">${d.p?esc(d.p)+' → ':''}${esc(c.room)} ${t('le')} ${d.start?vdDM(vdDay(d.start)):'–'}${d.end?` · ${t('fin')} ${vdDM(vdDay(d.end))}`:` · ${t('en cours')}`} · ${t('total')} <b>${fmt.n(tot,1)}</b> kg/m²</div></div>
+  <div class="seg vdv" id="vdV">${[1,2,3].map(f=>{ const st=vdFlushStats(d,f); return `<button data-v="${f}" class="${f===v?'on':''}"><span style="color:var(--v${f})">●</span> ${VN} ${f}<small>${st.days?fmt.n(st.kg,1)+' kg/m²':'–'}</small></button>`; }).join('')}</div>
+  <div class="vkpi">${tile('Kg/m²',s.days?fmt.n(s.kg,2):'–')}${tile(t('Champ./m²'),s.days?fmt.n(s.n):'–')}${tile(t('g / champ.'),s.g?fmt.n(s.g,1):'–')}${tile(t('Jours de cueille'),s.days||'–')}${tile(t('Kg/m² / jour cueilli'),s.days?fmt.n(s.kg/s.days,2):'–')}</div>
+  <div class="card chart"><h3>${t('Production')} <span class="small muted" style="font-weight:400">kg/m² ${t('par jour')}</span></h3><div class="tt" id="ttvdB">${t('Touchez une barre pour le détail')}</div><div class="pw vdb"><svg class="plot" id="vdB"></svg></div>
+    <div class="legend">${[1,2,3].map(f=>{ const st=vdFlushStats(d,f); return `<span><i class="bar" style="background:var(--v${f});opacity:${f===v?1:.4}"></i>${VL}${f} ${st.days?fmt.n(st.kg,1):'–'}</span>`; }).join('')}</div></div>
+  <div class="sec">${t('Climat')} ${VN} ${v}</div>
+  <div class="help">${wdef}${wtxt?`<br>${esc(wtxt)}`:''}</div>
+  ${pts.length?`<div class="vgrid vdc">
+    ${card('vdT',t('Température')+' <span class="small muted" style="font-weight:400">°C</span>',lg('var(--air)',t('Air'))+lg('var(--compost)',t('Compost')))}
+    ${card('vdH',t('Humidité relative')+' <span class="small muted" style="font-weight:400">%</span>',lg('var(--rh)',t('HR')))}
+    ${card('vdD',t('HD et humidité extérieure')+' <span class="small muted" style="font-weight:400">g/kg</span>',lg('var(--deficit)',t('HD (déficit)'))+lg('var(--co2)',t('Humidité absolue ext.')))}
+  </div>`:`<div class="empty">${t('Pas de données climat pour cette volée')}</div>`}`;
+}
+function vdSvg(id){ const svg=$('#'+id); if(!svg) return null; const bx=svg.getBoundingClientRect(); const W=Math.max(240,bx.width), H=Math.max(120,bx.height); svg.setAttribute('viewBox',`0 0 ${W} ${H}`); svg.innerHTML=''; return {svg,W,H}; }
+const vdNS='http://www.w3.org/2000/svg';
+function vdEl(tg,a,p){ const e=document.createElementNS(vdNS,tg); for(const k in a) e.setAttribute(k,a[k]); p&&p.appendChild(e); return e; }
+function vdNice(lo,hi,n){ const span=Math.max(hi-lo,1e-6), raw=span/n, mag=Math.pow(10,Math.floor(Math.log10(raw))); const st=[1,2,2.5,5,10].map(m=>m*mag).find(s=>span/s<=n)||raw; return {lo:Math.floor(lo/st)*st, hi:Math.ceil(hi/st)*st, st}; }
+function drawVD(){
+  const c=VD.cur; if(!c) return; const e=VD.cache[c.room+'|'+c.cw]; if(!e) return; const d=e.d;
+  const seg=$('#vdV'); if(seg) seg.onclick=ev=>{ const b=ev.target.closest('button'); if(!b) return; c.v=+b.dataset.v; VD.sel=null; render(); };
+  // bars
+  const S=vdSvg('vdB');
+  if(S && d.days && d.days.length){
+    const {svg,W,H}=S, days=[]; const a=vdDay(d.days[0][0]), b=vdDay(d.days[d.days.length-1][0]);
+    for(let t0=a.getTime(); t0<=b.getTime(); t0+=86400e3) days.push(new Date(t0).toISOString().slice(0,10));
+    const map={}; d.days.forEach(x=>map[x[0]]=x);
+    const Lm=30,R=6,T=14,B=18,pw=W-Lm-R,ph=H-T-B; const max=Math.max(1,...d.days.map(x=>x[2])); const ny=vdNice(0,max,4); const y=v=>T+ph-ph*v/ny.hi;
+    for(let v=0;v<=ny.hi+1e-9;v+=ny.st){ vdEl('line',{x1:Lm,x2:W-R,y1:y(v),y2:y(v),class:v?'grid':'axis'},svg); vdEl('text',{x:Lm-4,y:y(v)+3,'text-anchor':'end'},svg).textContent=fmt.n(v,ny.st<1?1:0); }
+    const bw=pw/days.length, every=Math.ceil(days.length/(pw/34));
+    days.forEach((dd,i)=>{ const x0=Lm+i*bw; const r=map[dd];
+      if(r){ const f=r[1]; vdEl('rect',{x:x0+bw*.14,y:y(r[2]),width:Math.max(1,bw*.72),height:Math.max(0,T+ph-y(r[2])),rx:2,fill:`var(--v${f})`,opacity:f===c.v?1:.35,'data-i':i},svg);
+        if(bw>=20 && f===c.v) vdEl('text',{x:x0+bw/2,y:y(r[2])-3,'text-anchor':'middle',class:'bv'},svg).textContent=fmt.n(r[2],1); }
+      if(i%every===0) vdEl('text',{x:x0+bw/2,y:H-4,'text-anchor':'middle'},svg).textContent=vdDM(vdDay(dd));
+    });
+    const tt=$('#ttvdB');
+    svg.onpointerdown=ev=>{ const rc=svg.getBoundingClientRect(); const i=Math.floor(((ev.clientX-rc.left)*W/rc.width-Lm)/bw); const dd=days[i]; if(!dd) return; const r=map[dd];
+      tt.innerHTML = `<b>${vdDM(vdDay(dd))}</b> · `+(r?`${LANG==='en'?'F':'V'}${r[1]} · <b>${fmt.n(r[2],2)}</b> kg/m² · ${fmt.n(r[3])} ${t('champ./m²')}`:t('pas de cueille')); };
+  }
+  const pts=(d.win||{})[c.v]||[]; if(!pts.length) return;
+  vdLine('vdT','ttvdT',pts,[{i:3,col:'var(--air)',n:t('Air'),u:'°C',d:1},{i:4,col:'var(--compost)',n:t('Compost'),u:'°C',d:1}]);
+  vdLine('vdH','ttvdH',pts,[{i:5,col:'var(--rh)',n:t('HR'),u:'%',d:0}]);
+  vdLine('vdD','ttvdD',pts,[{i:6,col:'var(--deficit)',n:'HD',u:'g/kg',d:1},{i:7,col:'var(--co2)',n:t('Ext.'),u:'g/kg',d:1}],{zero:true});
+}
+function vdLine(id,ttId,pts,ser,o){
+  o=o||{}; const S=vdSvg(id); if(!S) return; const {svg,W,H}=S;
+  const Lm=30,R=8,T=14,B=18,pw=W-Lm-R,ph=H-T-B;
+  const t0=pts[0][1], t1=pts[pts.length-1][1]||t0+1, x=tt=>Lm+pw*(tt-t0)/Math.max(1,t1-t0);
+  let lo=Infinity,hi=-Infinity; pts.forEach(p=>ser.forEach(s=>{ const v=p[s.i]; if(v!=null){ lo=Math.min(lo,v); hi=Math.max(hi,v); } }));
+  if(!isFinite(lo)) return; if(o.zero) lo=Math.min(0,lo); if(hi-lo<2){ hi+=1; lo-=1; }
+  const ny=vdNice(lo,hi,4), y=v=>T+ph-ph*(v-ny.lo)/(ny.hi-ny.lo);
+  // phase bands
+  let runs=[]; pts.forEach((p,i)=>{ const k=p[0]+'|'+p[2]; if(!runs.length||runs[runs.length-1].k!==k) runs.push({k,room:p[0],ph:p[2],a:p[1],b:p[1]}); else runs[runs.length-1].b=p[1]; });
+  runs.forEach((r,j)=>{ const xa=x(r.a), xb=j<runs.length-1?x(runs[j+1].a):x(r.b); if(j%2) vdEl('rect',{x:xa,y:T,width:Math.max(0,xb-xa),height:ph,class:'pband'},svg);
+    if(xb-xa>46) vdEl('text',{x:(xa+xb)/2,y:T-4,'text-anchor':'middle',class:'pl'},svg).textContent=r.ph; });
+  for(let v=ny.lo; v<=ny.hi+1e-9; v+=ny.st){ vdEl('line',{x1:Lm,x2:W-R,y1:y(v),y2:y(v),class:'grid'},svg); vdEl('text',{x:Lm-4,y:y(v)+3,'text-anchor':'end'},svg).textContent=fmt.n(v,ny.st<1?1:0); }
+  // room change (transfert)
+  for(let i=1;i<pts.length;i++) if(pts[i][0]!==pts[i-1][0]){ const xx=x(pts[i][1]); vdEl('line',{x1:xx,x2:xx,y1:T,y2:T+ph,class:'cross'},svg); vdEl('text',{x:xx+3,y:T+ph-4,class:'pl'},svg).textContent='→ '+pts[i][0]; }
+  // x ticks: one per day at local midnight
+  const days=(t1-t0)/86400, every=Math.max(1,Math.ceil(days/(pw/42)));
+  let k=0; for(let d0=Math.ceil(t0/86400)*86400; d0<=t1; d0+=86400){ if(k++%every===0) vdEl('text',{x:x(d0),y:H-4,'text-anchor':'middle'},svg).textContent=vdDM(d0*1000); }
+  ser.forEach(s=>{ let dp='',pen=false; pts.forEach((p,i)=>{ const v=p[s.i]; const brk=i>0&&pts[i][0]!==pts[i-1][0]; if(v==null){pen=false;return;} dp+=(pen&&!brk?'L':'M')+x(p[1]).toFixed(1)+' '+y(v).toFixed(1); pen=true; }); vdEl('path',{d:dp,class:'line',stroke:s.col},svg); });
+  const cross=vdEl('line',{x1:0,x2:0,y1:T,y2:T+ph,class:'cross',visibility:'hidden'},svg); const tt=$('#'+ttId);
+  const show=ev=>{ const rc=svg.getBoundingClientRect(), px=(ev.clientX-rc.left)*W/rc.width; const tx=t0+(px-Lm)/pw*(t1-t0);
+    let best=0; pts.forEach((p,i)=>{ if(Math.abs(p[1]-tx)<Math.abs(pts[best][1]-tx)) best=i; }); const p=pts[best];
+    cross.setAttribute('x1',x(p[1])); cross.setAttribute('x2',x(p[1])); cross.setAttribute('visibility','visible');
+    tt.innerHTML=`<b>${vdDMH(p[1]*1000)}</b> · ${esc(p[0])} ${esc(p[2]||'')} · `+ser.map(s=>`${s.n} <b>${p[s.i]==null?'–':fmt.n(p[s.i],s.d)}</b> ${s.u}`).join(' · '); };
+  svg.onpointerdown=show; svg.onpointermove=ev=>{ if(ev.pointerType==='mouse'||ev.buttons) show(ev); };
+}
 
 // ---------- rendering ----------
 function render(){
   const d = state.data;
-  $('#backBtn').classList.toggle('hidden', !state.room);
+  $('#backBtn').classList.toggle('hidden', !(state.room||(state.view==='volees'&&VD.cur)));
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on', b.dataset.tab===state.view));
   document.documentElement.lang=LANG;
   document.querySelectorAll('#langSeg button').forEach(b=>b.classList.toggle('on', b.dataset.lang===LANG));
@@ -363,11 +494,12 @@ function render(){
   if(!d){ main.innerHTML = state.error ? `<div class="err">${esc(state.error)}</div>` : `<div class="empty">${t('Chargement…')}</div>`; return; }
   let html = state.error ? `<div class="err">${esc(state.error)}</div>` : '';
   if(state.room) { $('#title').firstChild.textContent = `${t(state.mode==='arrosage'?'Arrosage':'Climat')} ${state.room}`; html += viewRoom(state.room); }
+  else if(state.view==='volees'&&VD.cur){ $('#title').firstChild.textContent = VD.cur.room+' · '+(LANG==='en'?'Flush ':'Volée ')+VD.cur.v; html += viewVD(); }
   else { $('#title').firstChild.textContent = t({salles:'Salles',statut:'Statut',alertes:'Alertes',arrosage:'Arrosage',volees:'Volées'}[state.view]); html += {salles:viewSalles,statut:viewStatut,alertes:viewAlertes,arrosage:viewArrosage,volees:viewVolees}[state.view](); }
   main.innerHTML = html;
   bind();
   document.body.classList.toggle('v-volees', state.view==='volees'&&!state.room);
-  if(state.view==='volees'&&!state.room) drawVolees();
+  if(state.view==='volees'&&!state.room){ if(VD.cur) drawVD(); else drawVolees(); }
 }
 
 function viewSalles(){
@@ -614,8 +746,9 @@ function bind(){
   const lo=$('#logout'); if(lo) lo.addEventListener('click', e=>{ e.preventDefault(); logout(); });
   bindCharts();
 }
-$('#backBtn').addEventListener('click', ()=>{ state.room=null; render(); });
-$('#refreshBtn').addEventListener('click', ()=>{ load(true); if(state.view==='volees') loadVol(true); });
+$('#backBtn').addEventListener('click', ()=>{ if(!state.room && VD.cur){ VD.cur=null; window.scrollTo(0,0); render(); return; } state.room=null; render(); });
+document.querySelectorAll('#tabs button').forEach(b=>b.addEventListener('click', ()=>{ VD.cur=null; }));
+$('#refreshBtn').addEventListener('click', ()=>{ load(true); if(state.view==='volees'){ loadVol(true); if(VD.cur) loadVD(true); } });
 function setLang(l){ LANG=l; try{localStorage.setItem('cabane.lang',l);}catch(e){} document.documentElement.lang=l;
   document.querySelectorAll('#langSeg button').forEach(b=>b.classList.toggle('on', b.dataset.lang===l));
   document.querySelectorAll('#tabs .tl').forEach(el=>el.textContent=t(el.dataset.fr));
