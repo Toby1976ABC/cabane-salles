@@ -89,6 +89,8 @@ main{padding:12px 16px 8px;max-width:640px;margin:0 auto}
 .ring .u{font-size:10px;color:var(--muted);margin-left:1px;font-weight:500}
 .ring .l{font-size:11px;color:var(--ink2)}
 .ring .sp{font-size:10px;color:var(--muted)}
+.ring.fan{grid-column:1/-1}
+.ring .sp.off{color:var(--serious);font-weight:600}
 /* charts */
 .chart{margin-bottom:10px;padding:10px 10px 6px}
 .chart h3{font-size:14px;display:flex;align-items:baseline;gap:8px;padding:0 4px}
@@ -252,6 +254,7 @@ const EN = {
  'le':'on','fin':'end','total':'total','Champ./m²':'Mush./m²','champ./m²':'mush./m²','g / champ.':'g / mush.','Jours de cueille':'Picking days','Kg/m² / jour cueilli':'Kg/m² per picking day',
  'Production':'Production','par jour':'per day','Touchez une barre pour le détail':'Tap a bar for details','pas de cueille':'no picking','Température':'Temperature',
  'HD et humidité extérieure':'Moisture deficit and outside humidity','HD (déficit)':'HD (deficit)','Humidité absolue ext.':'Outside absolute humidity','Ext.':'Out.','Pas de données climat pour cette volée':'No climate data for this flush',
+ 'Vitesse ventilateur':'Fan speed','réglage':'setting','Plage réglée':'Set range','hors plage':'out of range',
  'help_vol':'Week = picking week (the week the flush gave the most mushrooms). One point per room once the flush is finished; “…” = flush in progress, not shown yet. Ridder counts, 580 m² per room.'
 };
 const t = k => (LANG==='en' && EN[k]!=null) ? EN[k] : k;
@@ -287,7 +290,10 @@ async function load(force){
   }catch(e){ state.error = e.message || String(e); }
   state.loading=false; render();
 }
-function series(room){ const s=(state.data&&state.data.series&&state.data.series[room])||[]; return s.map(p=>({t:p[0]*1000,phase:p[1],air:p[2],air_sp:p[3],rh:p[4],rh_min:p[5],rh_max:p[6],co2:p[7],co2_sp:p[8],compost:p[9],cooling:p[10],heating:p[11],fan:p[12],fresh_air:p[13],deficit:p[14],water:p[15],lpm:p[16]})); }
+const fanKey = ph => String(ph||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const fanGrp = r => r[0]==='P' ? 'P' : (['H09','H10','H11','H12'].includes(r) ? 'HB' : 'HW');
+function fanRange(room, ph){ const k=fanKey(ph), g=fanGrp(room); const f=((state.data&&state.data.fan_targets)||[]).find(x=>x[0]===g&&x[1]===k); return f?{fan_min:f[2],fan_max:f[3]}:{}; }
+function series(room){ const s=(state.data&&state.data.series&&state.data.series[room])||[]; return s.map(p=>({t:p[0]*1000,phase:p[1],air:p[2],air_sp:p[3],rh:p[4],rh_min:p[5],rh_max:p[6],co2:p[7],co2_sp:p[8],compost:p[9],cooling:p[10],heating:p[11],fan:p[12],fresh_air:p[13],deficit:p[14],water:p[15],lpm:p[16],...fanRange(room,p[1])})); }
 function rooms(){ return state.data ? state.data.status.map(r=>r.Salle).sort((a,b)=>roomOrder(a)-roomOrder(b)) : []; }
 function statusOf(room){ return state.data && state.data.status.find(r=>r.Salle===room); }
 function openAlerts(){ return state.data ? state.data.alerts.filter(a=>!a['Fin']) : []; }
@@ -605,7 +611,8 @@ function viewRoom(room){
     ring(t('HR'), r['HR %'], '%', 0, 'var(--rh)', r['HR %']/100, band?`${t('bande')} ${band[1]}–${band[2]}`:''),
     ring('CO₂', r['CO₂ ppm'], 'ppm', 0, 'var(--co2)', r['Consigne CO₂']>0?Math.min(1,r['CO₂ ppm']/r['Consigne CO₂']):0, r['Consigne CO₂']>0?`${t('consigne')} ${fmt.n(r['Consigne CO₂'])}`:''),
     ring(t('Déficit'), r['Déficit g/kg (3 h)'], 'g/kg', 2, 'var(--deficit)', Math.min(1,(r['Déficit g/kg (3 h)']||0)/4), t('moyenne 3 h')),
-    ring(t('Vanne froid'), r['Vanne froid %'], '%', 0, 'var(--froid)', (r['Vanne froid %']||0)/100, r['Froid saturé %']!=null?`${t('saturé')} ${fmt.n(r['Froid saturé %'])} %`:'')
+    ring(t('Vanne froid'), r['Vanne froid %'], '%', 0, 'var(--froid)', (r['Vanne froid %']||0)/100, r['Froid saturé %']!=null?`${t('saturé')} ${fmt.n(r['Froid saturé %'])} %`:''),
+    fanRing(room, r, active)
   ];
   h += `<div class="rings">${rings.join('')}</div>`;
   // range + charts
@@ -627,6 +634,11 @@ function viewRoom(room){
         {k:'heating',label:t('Chauffage'),color:'var(--chauf)'},
         {k:'fan',label:t('Ventilateur'),color:'var(--vent)'},
         {k:'fresh_air',label:t('Air neuf'),color:'var(--neuf)'}], {dec:0, min:0, max:100});
+    h += chartCard('fan', t('Vitesse ventilateur'), '%', s, [
+        {k:'fan',label:t('Ventilateur'),color:'var(--vent)'},
+        {k:'fan_min',label:t('Plage réglée'),band:'fan_max'},
+        {k:'fan_min',label:'Min',sp:true},
+        {k:'fan_max',label:'Max',sp:true}], {dec:0});
     h += chartCard('def', t('Déficit hydrique'), 'g/kg', s, [
         {k:'deficit',label:t('Déficit (3 h)'),color:'var(--deficit)'}], {dec:2, zero:true, refs: evapRefs(r)});
   }
@@ -657,6 +669,21 @@ function viewRoomWater(r,s,w){
 function evapRefs(r){
   const pt=(state.data.phase_targets||[]).find(p=>p.phase===r['Phase Fancom']); if(!pt) return [];
   return [pt.evap_blotch&&{v:pt.evap_blotch,label:t('taches'),color:'var(--crit)'}, pt.evap_low&&pt.evap_low!==pt.evap_blotch&&{v:pt.evap_low,label:t('faible'),color:'var(--warn)'}, pt.evap_dry&&{v:pt.evap_dry,label:t('sec'),color:'var(--warn)'}].filter(Boolean);
+}
+function fanRing(room, r, active){
+  const fn=(state.data.fan_now||{})[room]; let v=fn?fn[0]:null;
+  if(v==null){ const s=series(room); for(let i=s.length-1;i>=0;i--) if(s[i].fan!=null){ v=s[i].fan; break; } }
+  const rg=active?fanRange(room, r['Phase Fancom']):{}, has=rg.fan_min!=null;
+  const out=has&&v!=null&&(v<rg.fan_min-3||v>rg.fan_max+3);
+  const R=34, C=2*Math.PI*R, cl=x=>Math.max(0,Math.min(1,(x||0)/100)), col=out?'var(--serious)':'var(--vent)';
+  const pt=(fr,rr)=>{ const a=fr*2*Math.PI; return [(42+rr*Math.sin(a)).toFixed(1),(42-rr*Math.cos(a)).toFixed(1)]; };
+  const tick=fr=>{ const p1=pt(fr,R-6), p2=pt(fr,R+6); return `<line x1="${p1[0]}" y1="${p1[1]}" x2="${p2[0]}" y2="${p2[1]}" stroke="var(--ink2)" stroke-width="1.8" stroke-linecap="round"/>`; };
+  let band='', ticks='';
+  if(has){ const a=cl(rg.fan_min), b=cl(rg.fan_max);
+    if(b>a) band=`<circle cx="42" cy="42" r="${R}" fill="none" stroke="var(--vent)" stroke-opacity=".25" stroke-width="11" stroke-dasharray="${(C*(b-a)).toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-C*a).toFixed(1)}" transform="rotate(-90 42 42)"/>`;
+    ticks=tick(a)+(b>a?tick(b):''); }
+  const sub=has?`${t('réglage')} ${rg.fan_min===rg.fan_max?fmt.n(rg.fan_min):fmt.n(rg.fan_min)+'–'+fmt.n(rg.fan_max)} %${out?' · '+t('hors plage'):''}`:'';
+  return `<div class="ring fan"><svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="${R}" fill="none" stroke="var(--grid)" stroke-width="6"/>${band}<circle cx="42" cy="42" r="${R}" fill="none" stroke="${col}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${(C*cl(v)).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 42 42)"/>${ticks}<text x="42" y="46" text-anchor="middle" style="font-size:16px;font-weight:700;fill:var(--ink)">${fmt.n(v,0)}</text><text x="42" y="58" text-anchor="middle" style="font-size:9px;fill:var(--muted)">%</text></svg><div class="l">${t('Vitesse ventilateur')}</div>${sub?`<div class="sp${out?' off':''}">${sub}</div>`:''}</div>`;
 }
 function ring(label, v, unit, dec, color, frac, sub){
   const R=34, C=2*Math.PI*R, f=Math.max(0,Math.min(1,frac||0));
