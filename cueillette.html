@@ -226,7 +226,7 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
 const roomOrder = n => (n[0]==='P'?0:1000)+parseInt(n.slice(1),10);
 const sum=(a,f)=>a.reduce((s,x)=>s+(f?f(x):x)||0,0);
 
-const state = { room:null, lh:1, lines:null, data:null, view:'jour', day:null, days:7, picker:null, loading:false, error:null, lastFetch:0, loginError:'', eff:85, eqDay:null, ydays:7, yarea:580, wf:1.1, bf:0.8, yroom:null, yend:null, loadedDays:0 };
+const state = { room:null, lh:1, lines:null, data:null, view:'jour', day:null, days:7, picker:null, loading:false, error:null, lastFetch:0, loginError:'', eff:85, eqDay:null, ydays:7, yarea:580, wf:1.1, bf:0.93, yroom:null, yend:null, loadedDays:0 };
 try { const e=localStorage.getItem('cueillette.eff'); if(e) state.eff=+e; } catch(e){}
 try { const d=localStorage.getItem('cueillette.days'); if(d) state.days=+d; } catch(e){}
 try { const y=localStorage.getItem('cueillette.ydays'); if(y) state.ydays=Math.min(62,Math.max(1,+y)); const a=localStorage.getItem('cueillette.yarea'); if(a) state.yarea=+a; } catch(e){}
