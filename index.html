@@ -197,6 +197,26 @@ table.w tr{cursor:pointer}
   .vgrid.vdc{grid-template-columns:repeat(3,minmax(0,1fr))}
   .pw.vdl{height:max(150px,calc(100dvh - 330px))}
 }
+.obsbtn{display:block;width:100%;font:inherit;color:inherit;cursor:pointer}
+.obsbtn:active{background:var(--wash)}
+.obsplus{width:34px;height:34px;border-radius:50%;background:var(--brown);color:#fff;font-size:22px;line-height:34px;text-align:center;flex:none}
+.obsform label{display:block;font-size:13px;font-weight:600;color:var(--ink2);margin:12px 0 6px}
+.obsform label:first-child{margin-top:0}
+.obsform label .u{font-weight:400;color:var(--muted);margin-left:6px}
+.obsform input,.obsform textarea{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--ink)}
+.obsform #obsST{font-size:22px;font-weight:700;text-align:center}
+.obsform .seg button{padding:9px 0;font-size:14px}
+.obsform button.go{width:100%;margin-top:14px;padding:13px;border-radius:12px;background:var(--brown);color:#fff;font-weight:600;font-size:16px}
+.obsform button.go:disabled{opacity:.6}
+.obshint{font-size:13px;margin-top:6px;padding:7px 10px;border-radius:9px;background:var(--wash);color:var(--ink2)}
+.obshint.good,.obsst.good{background:var(--good-bg);color:#0a6d0a}
+.obshint.warn,.obsst.warn{background:var(--warn-bg);color:#8a5a00}
+.obshint.crit,.obsst.crit{background:var(--crit-bg);color:var(--crit)}
+.obsmsg{margin-top:12px;font-size:14px;font-weight:600;color:var(--brown)}
+.obsrow .obsst{font-size:13px;margin-top:6px;padding:5px 9px;border-radius:8px;display:inline-block}
+.obstags{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.obstags span{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--wash);color:var(--ink2)}
+.obsdel{width:30px;height:30px;border-radius:8px;color:var(--muted);font-size:14px}
 </style>
 </head>
 <body>
@@ -257,6 +277,16 @@ const EN = {
  'Vitesse ventilateur':'Fan speed','réglage':'setting','Plage réglée':'Set range','hors plage':'out of range',
  'help_vol':'Week = picking week (the week the flush gave the most mushrooms). One point per room once the flush is finished; “…” = flush in progress, not shown yet. Ridder counts, 580 m² per room.'
 };
+Object.assign(EN,{'Terrain':'Field','Observations terrain':'Field observations','Dernière':'Latest','surface':'surface','Surface':'Surface','Aucune observation sur 45 jours':'No observation in 45 days',
+ 'T° humide':'Wet bulb','T° surface du gobetage (thermomètre IR)':'Casing surface temp. (IR thermometer)','au-dessus de la T° humide':'above wet bulb',
+ 'Repère : proche de la T° humide = ça évapore ; 2 °C au-dessus ou plus = la chaleur du compost traverse.':'Guide: close to wet bulb = evaporating; 2 °C or more above = compost heat coming through.',
+ 'évapore à fond':'evaporating fully','évaporation moyenne':'moderate evaporation','chaleur du compost qui traverse, évaporation freinée':'compost heat coming through, evaporation limited',
+ 'Au toucher':'To the touch','Froid':'Cold','Neutre':'Neutral','Chaud':'Warm','Gobetage':'Casing','Sec':'Dry','Bon':'Good','Humide':'Wet','Détrempé':'Soaked',
+ 'Pinset':'Pinset','1 = rien · 3 = normal · 5 = très piqué':'1 = none · 3 = normal · 5 = heavy','Répartition':'Distribution','Homogène':'Even','Irrégulier':'Uneven','Taches':'Patchy',
+ 'Note':'Note','ex. bords plus secs, piqûre surtout côté porte…':'e.g. edges drier, pins mostly by the door…','Qui':'Who','Prénom':'First name','Envoi…':'Sending…','Enregistrer':'Save',
+ 'L’air, le compost, l’HR et la phase Fancom du moment sont ajoutés automatiquement.':'Current air, compost, RH and Fancom phase are added automatically.',
+ 'Supprimer':'Delete','Supprimer cette observation ?':'Delete this observation?','Remplissez au moins un champ.':'Fill in at least one field.','T° de surface entre 5 et 45 °C.':'Surface temp. between 5 and 45 °C.',
+ 'Observation enregistrée ✓':'Observation saved ✓','gobetage':'casing'});
 const t = k => (LANG==='en' && EN[k]!=null) ? EN[k] : k;
 const L = () => LANG==='en' ? 'en-GB' : 'fr-FR';
 const help = k => LANG==='en' ? EN[k] : ({help_vol:'Semaine = semaine de cueille (semaine où la volée a donné le plus de champignons). Un point par salle dès que la volée est terminée ; « … » = volée en cours, pas encore affichée. Comptages Ridder, 580 m² par salle.', help_alerts:'Les notifications sont envoyées via ntfy (sujet climat). Contrôle toutes les 15 min, rappel toutes les 6 h tant que l’alerte persiste.', help_water:'Litres par m² (compteur Fancom). Touchez une salle pour l’historique d’arrosage.'})[k];
@@ -499,7 +529,7 @@ function render(){
   else sub.textContent = '';
   if(!d){ main.innerHTML = state.error ? `<div class="err">${esc(state.error)}</div>` : `<div class="empty">${t('Chargement…')}</div>`; return; }
   let html = state.error ? `<div class="err">${esc(state.error)}</div>` : '';
-  if(state.room) { $('#title').firstChild.textContent = `${t(state.mode==='arrosage'?'Arrosage':'Climat')} ${state.room}`; html += viewRoom(state.room); }
+  if(state.room) { $('#title').firstChild.textContent = `${t(state.mode==='arrosage'?'Arrosage':state.mode==='terrain'?'Terrain':'Climat')} ${state.room}`; html += viewRoom(state.room); }
   else if(state.view==='volees'&&VD.cur){ $('#title').firstChild.textContent = VD.cur.room+' · '+(LANG==='en'?'Flush ':'Volée ')+VD.cur.v; html += viewVD(); }
   else { $('#title').firstChild.textContent = t({salles:'Salles',statut:'Statut',alertes:'Alertes',arrosage:'Arrosage',volees:'Volées'}[state.view]); html += {salles:viewSalles,statut:viewStatut,alertes:viewAlertes,arrosage:viewArrosage,volees:viewVolees}[state.view](); }
   main.innerHTML = html;
@@ -600,9 +630,11 @@ function viewRoom(room){
   if(!r) return h+`<div class="empty">${t('Salle inconnue')}</div>`;
   const active=r.Statut!=='Inactif';
   if(state.mode==='arrosage') return h+viewRoomWater(r,s,w);
+  if(state.mode==='terrain') return h+viewObs(r);
   h += `<div class="card"><div class="row"><div class="grow"><div style="font-size:15px;font-weight:600">${phaseLine(r)}</div>
       ${r.Alertes||r['Évaporation']?`<div class="small ink2" style="margin-top:4px">${esc([r['Évaporation'],...String(r.Alertes||'').split(' | ')].filter(Boolean).join(' · '))}</div>`:''}</div>
       <span class="chip s-${statusKey(r.Statut)}"><i></i>${esc(t(r.Statut))}</span></div></div>`;
+  h += obsCard(room);
   // rings
   const band=(r['Bande HR']||'').match(/^(\d+)[–-](\d+)$/);
   const rings=[
@@ -765,15 +797,124 @@ function bindCharts(){
   });
 }
 
+// ---------- observations terrain ----------
+const OBS = { byRoom:{}, loading:{}, sending:false, msg:'', form:{} };
+const OBS_TOUCH = [['froid','Froid'],['neutre','Neutre'],['chaud','Chaud']];
+const OBS_CASING = [['sec','Sec'],['bon','Bon'],['humide','Humide'],['detrempe','Détrempé']];
+const OBS_EVEN = [['homogene','Homogène'],['irregulier','Irrégulier'],['taches','Taches']];
+const obsLbl = (list,v) => { const x=list.find(a=>a[0]===v); return x?t(x[1]):''; };
+function wetBulb(T,RH){ if(T==null||RH==null) return null; return T*Math.atan(0.151977*Math.sqrt(RH+8.313659))+Math.atan(T+RH)-Math.atan(RH-1.676331)+0.00391838*Math.pow(RH,1.5)*Math.atan(0.023101*RH)-4.686035; }
+function obsVerdict(st, wb){
+  if(st==null||wb==null) return null;
+  const d=st-wb;
+  if(d<=0.7) return {c:'good', s:t('évapore à fond')};
+  if(d<=2.2) return {c:'warn', s:t('évaporation moyenne')};
+  return {c:'crit', s:t('chaleur du compost qui traverse, évaporation freinée')};
+}
+async function loadObs(room, force){
+  if(OBS.loading[room] || (!force && OBS.byRoom[room] && Date.now()-OBS.byRoom[room].at<5*60e3)) return;
+  OBS.loading[room]=true;
+  try{
+    const r=await fetch(`${API}?obs=1&k=${encodeURIComponent(KEY)}&room=${encodeURIComponent(room)}&days=45`,{cache:'no-store'});
+    const b=await r.json(); if(!r.ok) throw new Error(b.error||r.status);
+    OBS.byRoom[room]={at:Date.now(), rows:b};
+  }catch(e){ OBS.byRoom[room]={at:Date.now(), rows:[], err:String(e.message||e)}; }
+  OBS.loading[room]=false; if(state.room===room) render();
+}
+function obsCard(room){
+  const o=OBS.byRoom[room]; if(!o) loadObs(room);
+  const last=o&&o.rows&&o.rows[0];
+  let s='';
+  if(last){
+    const bits=[];
+    if(last.surface_temp!=null) bits.push(`${t('surface')} ${fmt.n(last.surface_temp,1)} °C`);
+    if(last.touch) bits.push(obsLbl(OBS_TOUCH,last.touch).toLowerCase());
+    if(last.pinset) bits.push(`pinset ${last.pinset}/5`);
+    s=`<div class="small ink2" style="margin-top:3px">${t('Dernière')} : ${esc(fmt.dt(last.at))}${last.author?' · '+esc(last.author):''}${bits.length?' — '+esc(bits.join(' · ')):''}</div>`;
+  } else if(o) s=`<div class="small muted" style="margin-top:3px">${t('Aucune observation sur 45 jours')}</div>`;
+  return `<button class="card obsbtn" id="obsOpen"><div class="row"><div class="grow" style="text-align:left"><div style="font-size:15px;font-weight:600">${t('Observations terrain')}${o&&o.rows&&o.rows.length?` <span class="muted" style="font-weight:400">(${o.rows.length})</span>`:''}</div>${s}</div><span class="obsplus">+</span></div></button>`;
+}
+function segObs(name, list, cur){
+  return `<div class="seg obsseg" data-f="${name}">${list.map(([v,l])=>`<button type="button" data-v="${v}" class="${cur===v?'on':''}">${esc(typeof l==='string'?t(l):l)}</button>`).join('')}</div>`;
+}
+function viewObs(r){
+  const room=r.Salle; const o=OBS.byRoom[room]; if(!o) loadObs(room);
+  const f=OBS.form; if(f.room!==room){ OBS.form={room, author:(()=>{try{return localStorage.getItem('cabane.author')||''}catch(e){return ''}})()}; }
+  const F=OBS.form;
+  const wb=wetBulb(r['Air °C'], r['HR %']);
+  const v=obsVerdict(F.surface_temp===''||F.surface_temp==null?null:+F.surface_temp, wb);
+  let h=`<div class="card"><div style="font-size:15px;font-weight:600">${phaseLine(r)}</div>
+    <div class="small ink2" style="margin-top:4px">${t('Air')} ${fmt.n(r['Air °C'],1)} °C · ${t('HR')} ${fmt.n(r['HR %'])} % · Compost ${fmt.n(r['Compost °C'],1)} °C · <b>${t('T° humide')} ${fmt.n(wb,1)} °C</b></div></div>`;
+  h+=`<form class="card obsform" id="obsForm" autocomplete="off">
+    <label>${t('T° surface du gobetage (thermomètre IR)')}<span class="u">°C</span></label>
+    <input id="obsST" type="number" inputmode="decimal" step="0.1" min="5" max="45" value="${esc(F.surface_temp??'')}" placeholder="${wb!=null?fmt.n(wb,1):''}">
+    <div class="obshint ${v?v.c:''}" id="obsHint">${v?`${fmt.n(+F.surface_temp-wb,1)} °C ${t('au-dessus de la T° humide')} → ${esc(v.s)}`:t('Repère : proche de la T° humide = ça évapore ; 2 °C au-dessus ou plus = la chaleur du compost traverse.')}</div>
+    <label>${t('Au toucher')}</label>${segObs('touch',OBS_TOUCH,F.touch)}
+    <label>${t('Gobetage')}</label>${segObs('casing',OBS_CASING,F.casing)}
+    <label>${t('Pinset')} <span class="u">${t('1 = rien · 3 = normal · 5 = très piqué')}</span></label>${segObs('pinset',[['1','1'],['2','2'],['3','3'],['4','4'],['5','5']],F.pinset)}
+    <label>${t('Répartition')}</label>${segObs('evenness',OBS_EVEN,F.evenness)}
+    <label>${t('Note')}</label><textarea id="obsNote" rows="2" maxlength="500" placeholder="${t('ex. bords plus secs, piqûre surtout côté porte…')}">${esc(F.note||'')}</textarea>
+    <label>${t('Qui')}</label><input id="obsAuthor" type="text" maxlength="40" value="${esc(F.author||'')}" placeholder="${t('Prénom')}">
+    ${OBS.msg?`<div class="obsmsg">${esc(OBS.msg)}</div>`:''}
+    <button class="go" type="submit" ${OBS.sending?'disabled':''}>${OBS.sending?t('Envoi…'):t('Enregistrer')}</button>
+    <p class="help" style="margin:8px 0 0">${t('L’air, le compost, l’HR et la phase Fancom du moment sont ajoutés automatiquement.')}</p>
+  </form>`;
+  h+=`<div class="sec">${t('Historique')} (45 ${t('j')})</div>`;
+  if(!o) h+=`<div class="empty">${t('Chargement…')}</div>`;
+  else if(o.err) h+=`<div class="err">${esc(o.err)}</div>`;
+  else if(!o.rows.length) h+=`<div class="empty">${t('Aucune observation sur 45 jours')}</div>`;
+  else h+=o.rows.map(x=>{
+    const vv=obsVerdict(x.surface_temp, x.wet_bulb);
+    const tags=[x.touch?obsLbl(OBS_TOUCH,x.touch):'', x.casing?t('gobetage')+' '+obsLbl(OBS_CASING,x.casing).toLowerCase():'', x.pinset?`pinset ${x.pinset}/5`:'', x.evenness?obsLbl(OBS_EVEN,x.evenness).toLowerCase():''].filter(Boolean);
+    return `<div class="card obsrow"><div class="row"><div class="grow"><b>${esc(fmt.dt(x.at))}</b>${x.author?` · ${esc(x.author)}`:''}</div>${x.can_delete?`<button class="obsdel" data-obsdel="${x.id}" aria-label="${t('Supprimer')}">✕</button>`:''}</div>
+      <div class="small ink2">${esc(x.phase||'')}${x.crop_day!=null?` · J${fmt.n(x.crop_day,1)}`:''} · ${t('air')} ${fmt.n(x.air,1)} · compost ${fmt.n(x.compost,1)} · ${t('HR')} ${fmt.n(x.rh)} % · ${t('T° humide')} ${fmt.n(x.wet_bulb,1)}</div>
+      ${x.surface_temp!=null?`<div class="obsst ${vv?vv.c:''}">${t('Surface')} <b>${fmt.n(x.surface_temp,1)} °C</b>${vv?` (${x.surface_temp-x.wet_bulb>=0?'+':''}${fmt.n(x.surface_temp-x.wet_bulb,1)}) → ${esc(vv.s)}`:''}</div>`:''}
+      ${tags.length?`<div class="obstags">${tags.map(s=>`<span>${esc(s)}</span>`).join('')}</div>`:''}
+      ${x.note?`<div class="small" style="margin-top:4px">${esc(x.note)}</div>`:''}</div>`;
+  }).join('');
+  return h;
+}
+function obsRead(){
+  const F=OBS.form; const st=$('#obsST'); if(st) F.surface_temp=st.value.replace(',','.');
+  const n=$('#obsNote'); if(n) F.note=n.value; const a=$('#obsAuthor'); if(a) F.author=a.value;
+}
+function bindObs(){
+  const ob=$('#obsOpen'); if(ob) ob.addEventListener('click', ()=>{ state.mode='terrain'; OBS.msg=''; window.scrollTo(0,0); render(); loadObs(state.room,true); });
+  const form=$('#obsForm'); if(!form) return;
+  form.querySelectorAll('.obsseg').forEach(sg=>sg.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; obsRead(); const k=sg.dataset.f; OBS.form[k]=OBS.form[k]===b.dataset.v?null:b.dataset.v; OBS.msg=''; render(); }));
+  const st=$('#obsST'); if(st) st.addEventListener('input', ()=>{ obsRead(); const r=statusOf(state.room); const wb=wetBulb(r['Air °C'],r['HR %']); const v=obsVerdict(OBS.form.surface_temp===''?null:+OBS.form.surface_temp, wb); const hd=$('#obsHint'); if(hd){ hd.className='obshint '+(v?v.c:''); hd.textContent=v?`${fmt.n(+OBS.form.surface_temp-wb,1)} °C ${t('au-dessus de la T° humide')} → ${v.s}`:t('Repère : proche de la T° humide = ça évapore ; 2 °C au-dessus ou plus = la chaleur du compost traverse.'); } });
+  form.addEventListener('submit', async e=>{
+    e.preventDefault(); obsRead(); const F=OBS.form;
+    const has = F.surface_temp || F.touch || F.casing || F.pinset || F.evenness || (F.note&&F.note.trim());
+    if(!has){ OBS.msg=t('Remplissez au moins un champ.'); render(); return; }
+    if(F.surface_temp && (isNaN(+F.surface_temp) || +F.surface_temp<5 || +F.surface_temp>45)){ OBS.msg=t('T° de surface entre 5 et 45 °C.'); render(); return; }
+    try{ localStorage.setItem('cabane.author', F.author||''); }catch(e){}
+    OBS.sending=true; OBS.msg=''; render();
+    try{
+      const r=await fetch(`${API}?obs=1&k=${encodeURIComponent(KEY)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room:F.room,surface_temp:F.surface_temp||null,touch:F.touch||null,casing:F.casing||null,pinset:F.pinset||null,evenness:F.evenness||null,note:(F.note||'').trim()||null,author:(F.author||'').trim()||null})});
+      const b=await r.json().catch(()=>({})); if(!r.ok||!b.ok) throw new Error(b.error||(t('Erreur')+' '+r.status));
+      OBS.form={room:F.room, author:F.author}; OBS.msg=t('Observation enregistrée ✓');
+      delete OBS.byRoom[F.room];
+    }catch(err){ OBS.msg=t('Erreur')+' : '+(err.message||err); }
+    OBS.sending=false; render();
+  });
+  document.querySelectorAll('[data-obsdel]').forEach(b=>b.addEventListener('click', async ()=>{
+    if(!confirm(t('Supprimer cette observation ?'))) return;
+    try{ const r=await fetch(`${API}?obsdel=1&k=${encodeURIComponent(KEY)}&id=${b.dataset.obsdel}`,{cache:'no-store'}); if(!r.ok) throw 0; }catch(e){}
+    delete OBS.byRoom[state.room]; render();
+  }));
+}
+
 // ---------- events ----------
 function bind(){
   document.querySelectorAll('[data-room]').forEach(el=>el.addEventListener('click', ()=>{ if(!state.room) state.mode = state.view==='arrosage' ? 'arrosage' : 'climat'; state.room=el.dataset.room; window.scrollTo(0,0); render(); }));
   document.querySelectorAll('#days button').forEach(b=>b.addEventListener('click', ()=>{ state.days=+b.dataset.days; try{localStorage.setItem('cabane.days',state.days);}catch(e){} load(true); }));
   const on=document.querySelector('#pill button.on'); if(on) on.scrollIntoView({inline:'center',block:'nearest'});
   const lo=$('#logout'); if(lo) lo.addEventListener('click', e=>{ e.preventDefault(); logout(); });
+  bindObs();
   bindCharts();
 }
-$('#backBtn').addEventListener('click', ()=>{ if(!state.room && VD.cur){ VD.cur=null; window.scrollTo(0,0); render(); return; } state.room=null; render(); });
+$('#backBtn').addEventListener('click', ()=>{ if(state.room && state.mode==='terrain'){ state.mode='climat'; window.scrollTo(0,0); render(); return; } if(!state.room && VD.cur){ VD.cur=null; window.scrollTo(0,0); render(); return; } state.room=null; render(); });
 document.querySelectorAll('#tabs button').forEach(b=>b.addEventListener('click', ()=>{ VD.cur=null; }));
 $('#refreshBtn').addEventListener('click', ()=>{ load(true); if(state.view==='volees'){ loadVol(true); if(VD.cur) loadVD(true); } });
 function setLang(l){ LANG=l; try{localStorage.setItem('cabane.lang',l);}catch(e){} document.documentElement.lang=l;
