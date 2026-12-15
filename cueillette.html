@@ -226,10 +226,11 @@ const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>
 const roomOrder = n => (n[0]==='P'?0:1000)+parseInt(n.slice(1),10);
 const sum=(a,f)=>a.reduce((s,x)=>s+(f?f(x):x)||0,0);
 
-const state = { room:null, lh:1, lines:null, data:null, view:'jour', day:null, days:7, picker:null, loading:false, error:null, lastFetch:0, loginError:'', eff:85, eqDay:null, ydays:7, yarea:580, yroom:null, yend:null, loadedDays:0 };
+const state = { room:null, lh:1, lines:null, data:null, view:'jour', day:null, days:7, picker:null, loading:false, error:null, lastFetch:0, loginError:'', eff:85, eqDay:null, ydays:7, yarea:580, wf:1.1, bf:0.8, yroom:null, yend:null, loadedDays:0 };
 try { const e=localStorage.getItem('cueillette.eff'); if(e) state.eff=+e; } catch(e){}
 try { const d=localStorage.getItem('cueillette.days'); if(d) state.days=+d; } catch(e){}
 try { const y=localStorage.getItem('cueillette.ydays'); if(y) state.ydays=Math.min(62,Math.max(1,+y)); const a=localStorage.getItem('cueillette.yarea'); if(a) state.yarea=+a; } catch(e){}
+try { const w=localStorage.getItem('cueillette.wf'); if(w&&+w>0) state.wf=+w; const b=localStorage.getItem('cueillette.bf'); if(b&&+b>0) state.bf=+b; } catch(e){}
 
 // ---------- data ----------
 async function load(){
@@ -261,7 +262,10 @@ async function load(){
   render();
 }
 // Rendement : lignes Ridder erronées exclues (grafana.pick_room_clean) ; repli sur les chiffres bruts si absents
-const yRows = () => (state.data.clean&&state.data.clean.length)?state.data.clean:state.data.rooms;
+// Facteur pesée (pesée Condi ÷ Ridder) par couleur, réglable dans l'onglet : brun = H09–H12, blanc = les autres salles
+const BRUN=new Set(['H09','H10','H11','H12']);
+const pesF = room => BRUN.has(room)?state.bf:state.wf;
+const yRows = () => ((state.data.clean&&state.data.clean.length)?state.data.clean:state.data.rooms).map(r=>{ const f=pesF(r.room); return {...r,kg0:r.kg,kg:r.kg==null?r.kg:r.kg*f,g_avg:r.g_avg==null?r.g_avg:r.g_avg*f}; });
 const roomsOf = day => state.data.rooms.filter(r=>r.day===day).sort((a,b)=>roomOrder(a.room)-roomOrder(b.room));
 function totals(rows){
   const mush=sum(rows,r=>r.mush), kg=sum(rows,r=>r.kg), hours=sum(rows,r=>r.hours);
@@ -503,7 +507,7 @@ function flushCalc(room,end){
   const start=tr||(prev?addDays(prev,1):null); const known=!!start&&start>=fetchedFrom;
   let rows=all.filter(r=>(!prev||r.day>prev)&&(!tr||r.day>=tr));
   if(!rows.length) return null;
-  let maj=rows.filter(r=>r.kg>=150); if(!maj.length) maj=rows;
+  let maj=rows.filter(r=>r.kg0>=150); if(!maj.length) maj=rows;
   let cl=0; const mc=maj.map((r,i)=>{ if(i&&dayDiff(maj[i-1].day,r.day)>=4) cl++; return {day:r.day,cl}; });
   const clOf=day=>{ let best=mc[0]; mc.forEach(m=>{ if(Math.abs(dayDiff(m.day,day))<=Math.abs(dayDiff(best.day,day))) best=m; }); return best.cl; };
   const c0=known?0:Math.max(0,cl-2);
@@ -542,7 +546,12 @@ function viewRendement(){
     <div class="row" style="gap:10px;margin-top:8px;flex-wrap:wrap;align-items:flex-end">
       <div class="seg" id="ydaysq" style="flex:1 1 200px;margin:0">${[7,14,21,31,42].map(n=>`<button data-ydays="${n}" class="${state.ydays===n?'on':''}">${n} j</button>`).join('')}</div>
       <label class="small muted" style="flex:0 1 150px">Fin de période<br><input id="yend" type="date" max="${d.last_day}" value="${y.end}" style="width:100%;margin-top:3px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--ink);font-size:14px"></label>
-    </div></div>`;
+    </div>
+    <div class="row" style="gap:10px;margin-top:8px;flex-wrap:wrap">
+      <label class="small muted" style="flex:1 1 120px">Facteur pesée blanc<br><input id="ywf" type="number" inputmode="decimal" min="0.1" max="3" step="0.01" value="${state.wf}" style="width:100%;margin-top:3px;padding:7px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--ink);font-size:15px"></label>
+      <label class="small muted" style="flex:1 1 120px">Facteur pesée brun<br><input id="ybf" type="number" inputmode="decimal" min="0.1" max="3" step="0.01" value="${state.bf}" style="width:100%;margin-top:3px;padding:7px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--ink);font-size:15px"></label>
+    </div>
+    <div class="small muted" style="margin-top:6px">kg Ridder × facteur = kg pesés (pesée Condi ÷ Ridder, à recaler chaque semaine). Brun = H09–H12, blanc = autres salles.</div></div>`;
   h+=`<p class="help">${esc(fmt.day(y.start))} → ${esc(fmt.day(y.end))} · ${state.ydays} jour${state.ydays>1?'s':''} · ${y.nd} jour${y.nd>1?'s':''} de cueillette${state.yroom==='all'?` · ${y.nRooms} salle${y.nRooms>1?'s':''} × ${fmt.n(state.yarea)} m² = <b>${fmt.n(y.surf)} m²</b>`:` · <b>${fmt.n(y.surf)} m²</b>`}${y.partial?` <span style="color:var(--crit)">· données chargées à partir du ${esc(fmt.day(y.fetchedFrom))} seulement (max 62 j)</span>`:''}</p>`;
   h+=`<div class="kpis">
     <div class="kpi"><div class="v">${fmt.n(y.t.kg)}<span class="u">kg</span></div><div class="l">Kg cumulés</div></div>
@@ -559,12 +568,12 @@ function viewRendement(){
   }
   h+=`<div class="sec">Par jour</div><div class="card" style="padding:4px 10px"><table class="w" id="ytable"><thead><tr><th>Jour</th>${state.yroom==='all'?'<th>Salles</th>':''}<th>Kg</th><th>Kg/m²</th><th>Σ kg</th><th>Σ kg/m²</th></tr></thead><tbody>${y.per.map(p=>`<tr${p.kg?'':' class="muted"'}><td style="text-align:left">${esc(fmt.day(p.day))}</td>${state.yroom==='all'?`<td>${esc(p.rooms.join(' '))}</td>`:''}<td>${p.kg?fmt.n(p.kg):'–'}</td><td>${p.kg?fmt.n(p.kgm2,2):'–'}</td><td>${fmt.n(p.cum)}</td><td>${fmt.n(p.cumm2,2)}</td></tr>`).join('')}<tr style="font-weight:700"><td style="text-align:left">Total</td>${state.yroom==='all'?'<td></td>':''}<td>${fmt.n(y.t.kg)}</td><td>${fmt.n(y.t.kg/y.surf,2)}</td><td>${fmt.n(y.t.kg)}</td><td>${fmt.n(y.t.kg/y.surf,2)}</td></tr></tbody></table></div>`;
   h+=`<div class="row" style="gap:8px;margin-top:10px"><button class="btn" id="ycsv" style="flex:1">Exporter CSV</button>${(navigator.share)?`<button class="btn" id="yshare" style="flex:1">Partager</button>`:''}</div>`;
-  h+=`<p class="help">${(d.clean&&d.clean.length)?`Chiffres nettoyés : lignes Ridder erronées exclues — comptage : plus de 20 % du temps « sans comptage » ou en erreur (${sum(y.rows,r=>r.bad_cnt||0)} ligne(s)-jour(s) sur la période) ; poids : ligne qui ne trie pas, tout dans un seul calibre ou calibre non saisi (${sum(y.rows,r=>r.bad_w||0)} de plus). Champignons extrapolés aux heures de la salle à partir des lignes valides ; kg = champignons × poids moyen des lignes valides (sinon moyenne de la souche sur la semaine).`:'Kg estimés Ridder (comptage × poids par calibre).'} kg/m² = kg ÷ surface${state.yroom==='all'?' (surface par salle × salles cueillies sur la période)':''}. Export CSV : séparateur « ; », virgule décimale — à joindre au dossier de fin de culture (cook-out).</p>`;
+  h+=`<p class="help">${(d.clean&&d.clean.length)?`Chiffres nettoyés : lignes Ridder erronées exclues — comptage : plus de 20 % du temps « sans comptage » ou en erreur (${sum(y.rows,r=>r.bad_cnt||0)} ligne(s)-jour(s) sur la période) ; poids : ligne qui ne trie pas, tout dans un seul calibre ou calibre non saisi (${sum(y.rows,r=>r.bad_w||0)} de plus). Champignons extrapolés aux heures de la salle à partir des lignes valides ; kg = champignons × poids moyen des lignes valides (sinon moyenne de la souche sur la semaine).`:'Kg estimés Ridder (comptage × poids par calibre).'} Kg recalés sur la pesée : × ${fmt.n(state.wf,2)} en blanc, × ${fmt.n(state.bf,2)} en brun (H09–H12) ; g/champignon recalé de même, champignons/m² inchangés. kg/m² = kg ÷ surface${state.yroom==='all'?' (surface par salle × salles cueillies sur la période)':''}. Export CSV : séparateur « ; », virgule décimale — à joindre au dossier de fin de culture (cook-out).</p>`;
   return h;
 }
 function yieldCsv(){
   const y=yieldCalc(); const num=(v,d)=>(v==null||isNaN(v))?'':Number(v).toFixed(d).replace('.',',');
-  const lines=[`salle;debut;fin;jours;surface_m2;kg_total;kg_m2_total`, `${state.yroom==='all'?'Toutes':state.yroom};${y.start};${y.end};${state.ydays};${num(y.surf,0)};${num(y.t.kg,1)};${num(y.t.kg/y.surf,3)}`, '', 'jour;salles;champignons;heures;kg;kg_m2;cumul_kg;cumul_kg_m2'];
+  const lines=[`salle;debut;fin;jours;surface_m2;facteur_blanc;facteur_brun;kg_total;kg_m2_total`, `${state.yroom==='all'?'Toutes':state.yroom};${y.start};${y.end};${state.ydays};${num(y.surf,0)};${num(state.wf,2)};${num(state.bf,2)};${num(y.t.kg,1)};${num(y.t.kg/y.surf,3)}`, '', 'jour;salles;champignons;heures;kg;kg_m2;cumul_kg;cumul_kg_m2'];
   y.per.forEach(p=>lines.push(`${p.day};${p.rooms.join(' ')};${Math.round(p.mush||0)};${num(p.hours,2)};${num(p.kg,1)};${num(p.kgm2,3)};${num(p.cum,1)};${num(p.cumm2,3)}`));
   const f=state.yroom==='all'?null:flushCalc(state.yroom,y.end);
   if(f){ lines.push('','volee;debut;fin;jours_cueille;kg;kg_m2;champignons_m2;g_champignon;diametre_mm'); f.flushes.forEach(x=>lines.push(`F${x.no};${x.first};${x.last};${x.days};${num(x.t.kg,1)};${num(x.t.kg/state.yarea,3)};${num(x.t.mush/state.yarea,1)};${num(x.t.g,1)};${num(diam(x.t.n),1)}`)); }
@@ -614,6 +623,7 @@ function bind(){
   const yr=$('#yroom'); if(yr) yr.addEventListener('change', ()=>{ state.yroom=yr.value; render(); });
   const yd=$('#ydays'); if(yd) yd.addEventListener('change', ()=>setYieldDays(+yd.value));
   document.querySelectorAll('#ydaysq button').forEach(b=>b.addEventListener('click', ()=>setYieldDays(+b.dataset.ydays)));
+  [['#ywf','wf'],['#ybf','bf']].forEach(([id,k])=>{ const el=$(id); if(el) el.addEventListener('change', ()=>{ const v=+String(el.value).replace(',','.'); if(v>0&&v<=3){ state[k]=v; try{localStorage.setItem('cueillette.'+k,v);}catch(e){} } render(); }); });
   const ya=$('#yarea'); if(ya) ya.addEventListener('change', ()=>{ const v=+ya.value; if(v>0){ state.yarea=v; try{localStorage.setItem('cueillette.yarea',v);}catch(e){} render(); } });
   const ye=$('#yend'); if(ye) ye.addEventListener('change', ()=>{ state.yend=ye.value||null; if(yieldDaysNeeded()>state.loadedDays) load(); else render(); });
   const yc=$('#ycsv'); if(yc) yc.addEventListener('click', ()=>{ const f=yieldCsv(); const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([f.text],{type:'text/csv;charset=utf-8'})); a.download=f.name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();},1000); });
