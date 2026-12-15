@@ -531,7 +531,7 @@ function yieldCalc(){
   const rows=yRows().filter(r=>(state.yroom==='all'||r.room===state.yroom)&&r.day>=start&&r.day<=end);
   const nRooms=state.yroom==='all'?new Set(rows.map(r=>r.room)).size:1; const surf=state.yarea*Math.max(1,nRooms);
   const days=[]; for(let x=start;x<=end;x=addDays(x,1)) days.push(x);
-  let cum=0; const per=days.map(day=>{ const rs=rows.filter(r=>r.day===day); const t=totals(rs); cum+=t.kg; return {day, rooms:[...new Set(rs.map(r=>r.room))].sort((a,b)=>roomOrder(a)-roomOrder(b)), mush:t.mush, hours:t.hours, kg:t.kg, kgm2:t.kg/surf, cum, cumm2:cum/surf}; });
+  let cum=0, cumMush=0; const per=days.map(day=>{ const rs=rows.filter(r=>r.day===day); const t=totals(rs); cum+=t.kg; cumMush+=t.mush||0; return {day, rooms:[...new Set(rs.map(r=>r.room))].sort((a,b)=>roomOrder(a)-roomOrder(b)), mush:t.mush, hours:t.hours, kg:t.kg, kgm2:t.kg/surf, cum, cumm2:cum/surf, cumMushM2:cumMush/surf}; });
   const t=totals(rows); const nd=per.filter(p=>p.kg>0).length;
   const fetchedFrom=addDays(d.last_day,-(state.loadedDays-1)); const partial=start<fetchedFrom;
   return {rooms,start,end,rows,nRooms,surf,per,t,nd,partial,fetchedFrom};
@@ -563,7 +563,7 @@ function viewRendement(){
   </div>`;
   h+=flushCard(y);
   if(y.rows.length){
-    h+=dayChart('ykg','Kg par jour', y.per.map(p=>({day:p.day,parts:[p.kg||0]})), ['var(--brown)'], ['Kg'], 0);
+    h+=dayChart('ymush','Champignons/m² cumulés', y.per.map(p=>({day:p.day,parts:[p.cumMushM2||0]})), ['var(--brown)'], ['Champignons/m² cumulés'], 0);
     h+=dayChart('ycum','Kg/m² cumulés', y.per.map(p=>({day:p.day,parts:[p.cumm2||0]})), ['var(--beige)'], ['Kg/m² cumulés'], 2);
   }
   h+=`<div class="sec">Par jour</div><div class="card" style="padding:4px 10px"><table class="w" id="ytable"><thead><tr><th>Jour</th>${state.yroom==='all'?'<th>Salles</th>':''}<th>Kg</th><th>Kg/m²</th><th>Σ kg</th><th>Σ kg/m²</th></tr></thead><tbody>${y.per.map(p=>`<tr${p.kg?'':' class="muted"'}><td style="text-align:left">${esc(fmt.day(p.day))}</td>${state.yroom==='all'?`<td>${esc(p.rooms.join(' '))}</td>`:''}<td>${p.kg?fmt.n(p.kg):'–'}</td><td>${p.kg?fmt.n(p.kgm2,2):'–'}</td><td>${fmt.n(p.cum)}</td><td>${fmt.n(p.cumm2,2)}</td></tr>`).join('')}<tr style="font-weight:700"><td style="text-align:left">Total</td>${state.yroom==='all'?'<td></td>':''}<td>${fmt.n(y.t.kg)}</td><td>${fmt.n(y.t.kg/y.surf,2)}</td><td>${fmt.n(y.t.kg)}</td><td>${fmt.n(y.t.kg/y.surf,2)}</td></tr></tbody></table></div>`;
