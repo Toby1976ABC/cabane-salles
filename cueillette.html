@@ -242,6 +242,7 @@ async function load(){
     if(!r.ok){ const b=await r.json().catch(()=>({})); throw new Error(b.error||('Erreur '+r.status)); }
     const j = await r.json();
     j.rooms=(j.rooms||[]).map(a=>({day:a[0],room:a[1],n:[a[2],a[3],a[4],a[5],a[6],a[7]],mush:a[8],pickers:a[9],hours:a[10],per_min:a[11],kg:a[12],g_avg:a[13],kg_h:a[14],not_sorting:a[15]}));
+    j.clean=(j.clean||[]).map(a=>({day:a[0],room:a[1],n:[a[2],a[3],a[4],a[5],a[6],a[7]],mush:a[8],hours:a[9],kg:a[10],g_avg:a[11],g_src:a[12],lines:a[13],bad_cnt:a[14],bad_w:a[15]}));
     j.pickers=(j.pickers||[]).map(a=>({day:a[0],no:a[1],name:a[2],rooms:a[3],mush:a[4],hours:a[5],per_min:a[6],kg:a[7],kg_h:a[8],vs:a[9]}));
     j.lines=(j.lines||[]).map(a=>({day:a[0],line:a[1],room:a[2],hours:a[3],mush:a[4],pct75:a[5],issue:a[6],not_sorting:a[7]}));
     j.dayList=[...new Set(j.rooms.map(r=>r.day))].sort();
@@ -259,6 +260,8 @@ async function load(){
   if(state.data&&!state.error&&state.loadedDays<62&&yieldDaysNeeded()>state.loadedDays) return load();
   render();
 }
+// Rendement : lignes Ridder erronées exclues (grafana.pick_room_clean) ; repli sur les chiffres bruts si absents
+const yRows = () => (state.data.clean&&state.data.clean.length)?state.data.clean:state.data.rooms;
 const roomsOf = day => state.data.rooms.filter(r=>r.day===day).sort((a,b)=>roomOrder(a.room)-roomOrder(b.room));
 function totals(rows){
   const mush=sum(rows,r=>r.mush), kg=sum(rows,r=>r.kg), hours=sum(rows,r=>r.hours);
@@ -490,7 +493,7 @@ const dayDiff=(a,b)=>Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00')
 function yieldDaysNeeded(){ const d=state.data; const base=state.view==='rendement'?Math.max(state.ydays,35):state.ydays; if(!d||!state.yend||state.yend>=d.last_day) return base; return base+dayDiff(state.yend,d.last_day); }
 // volées (flushes) de la culture en cours à la date de fin : groupes de jours de cueille >= 150 kg séparés par >= 4 jours
 function flushCalc(room,end){
-  const d=state.data; const all=d.rooms.filter(r=>r.room===room&&r.day<=end&&r.mush>0).sort((a,b)=>a.day<b.day?-1:1);
+  const d=state.data; const all=yRows().filter(r=>r.room===room&&r.day<=end&&r.mush>0).sort((a,b)=>a.day<b.day?-1:1);
   if(!all.length) return null;
   const lastPick=all[all.length-1].day; const crops=d.crops.filter(c=>c.room===room);
   const outs=crops.map(c=>c.end).filter(Boolean).sort();
@@ -517,11 +520,11 @@ function flushCard(y){
   return h;
 }
 function yieldCalc(){
-  const d=state.data; const rooms=[...new Set(d.rooms.map(r=>r.room))].sort((a,b)=>roomOrder(a)-roomOrder(b));
+  const d=state.data; const rooms=[...new Set(yRows().map(r=>r.room))].sort((a,b)=>roomOrder(a)-roomOrder(b));
   if(!state.yroom){ const lr=roomsOf(d.last_day).slice().sort((a,b)=>(b.kg||0)-(a.kg||0)); state.yroom=lr.length?lr[0].room:'all'; }
   if(state.yroom!=='all'&&!rooms.includes(state.yroom)) state.yroom='all';
   const end=(state.yend&&state.yend<=d.last_day)?state.yend:d.last_day; const start=addDays(end,-(state.ydays-1));
-  const rows=d.rooms.filter(r=>(state.yroom==='all'||r.room===state.yroom)&&r.day>=start&&r.day<=end);
+  const rows=yRows().filter(r=>(state.yroom==='all'||r.room===state.yroom)&&r.day>=start&&r.day<=end);
   const nRooms=state.yroom==='all'?new Set(rows.map(r=>r.room)).size:1; const surf=state.yarea*Math.max(1,nRooms);
   const days=[]; for(let x=start;x<=end;x=addDays(x,1)) days.push(x);
   let cum=0; const per=days.map(day=>{ const rs=rows.filter(r=>r.day===day); const t=totals(rs); cum+=t.kg; return {day, rooms:[...new Set(rs.map(r=>r.room))].sort((a,b)=>roomOrder(a)-roomOrder(b)), mush:t.mush, hours:t.hours, kg:t.kg, kgm2:t.kg/surf, cum, cumm2:cum/surf}; });
@@ -556,7 +559,7 @@ function viewRendement(){
   }
   h+=`<div class="sec">Par jour</div><div class="card" style="padding:4px 10px"><table class="w" id="ytable"><thead><tr><th>Jour</th>${state.yroom==='all'?'<th>Salles</th>':''}<th>Kg</th><th>Kg/m²</th><th>Σ kg</th><th>Σ kg/m²</th></tr></thead><tbody>${y.per.map(p=>`<tr${p.kg?'':' class="muted"'}><td style="text-align:left">${esc(fmt.day(p.day))}</td>${state.yroom==='all'?`<td>${esc(p.rooms.join(' '))}</td>`:''}<td>${p.kg?fmt.n(p.kg):'–'}</td><td>${p.kg?fmt.n(p.kgm2,2):'–'}</td><td>${fmt.n(p.cum)}</td><td>${fmt.n(p.cumm2,2)}</td></tr>`).join('')}<tr style="font-weight:700"><td style="text-align:left">Total</td>${state.yroom==='all'?'<td></td>':''}<td>${fmt.n(y.t.kg)}</td><td>${fmt.n(y.t.kg/y.surf,2)}</td><td>${fmt.n(y.t.kg)}</td><td>${fmt.n(y.t.kg/y.surf,2)}</td></tr></tbody></table></div>`;
   h+=`<div class="row" style="gap:8px;margin-top:10px"><button class="btn" id="ycsv" style="flex:1">Exporter CSV</button>${(navigator.share)?`<button class="btn" id="yshare" style="flex:1">Partager</button>`:''}</div>`;
-  h+=`<p class="help">Kg estimés Ridder (comptage × poids par calibre). kg/m² = kg ÷ surface${state.yroom==='all'?' (surface par salle × salles cueillies sur la période)':''}. Export CSV : séparateur « ; », virgule décimale — à joindre au dossier de fin de culture (cook-out).</p>`;
+  h+=`<p class="help">${(d.clean&&d.clean.length)?`Chiffres nettoyés : lignes Ridder erronées exclues — comptage : plus de 20 % du temps « sans comptage » ou en erreur (${sum(y.rows,r=>r.bad_cnt||0)} ligne(s)-jour(s) sur la période) ; poids : ligne qui ne trie pas, tout dans un seul calibre ou calibre non saisi (${sum(y.rows,r=>r.bad_w||0)} de plus). Champignons extrapolés aux heures de la salle à partir des lignes valides ; kg = champignons × poids moyen des lignes valides (sinon moyenne de la souche sur la semaine).`:'Kg estimés Ridder (comptage × poids par calibre).'} kg/m² = kg ÷ surface${state.yroom==='all'?' (surface par salle × salles cueillies sur la période)':''}. Export CSV : séparateur « ; », virgule décimale — à joindre au dossier de fin de culture (cook-out).</p>`;
   return h;
 }
 function yieldCsv(){
