@@ -53,7 +53,8 @@ pre.sql{font:11.5px ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;b
 @keyframes b{0%,60%,100%{opacity:.25;transform:none}30%{opacity:1;transform:translateY(-3px)}}
 .welcome{color:var(--ink2);font-size:14px;padding:6px 4px 0}
 .welcome h2{font-size:18px;margin:4px 0 6px;color:var(--ink)}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.sg{margin-top:16px;font-size:12.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .chip{background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:7px 12px;font-size:13.5px;text-align:left}
 .chip:active{background:var(--wash)}
 .bar{flex:none;display:flex;gap:8px;align-items:flex-end;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--border);background:var(--page)}
@@ -110,12 +111,28 @@ try { hist = JSON.parse(localStorage.getItem(HKEY) || '[]'); if (!Array.isArray(
 let busy = false;
 
 const SUGG = [
-  "Quelles consignes ont changé dans les salles H depuis vendredi ?",
-  "Kg cueillis par salle hier, avec kg/m²",
-  "Rendement des 5 dernières cultures brunes vs blanches",
-  "Température compost max de P03 depuis le remplissage",
-  "Quelle salle a le déficit hydrique le plus élevé en ce moment ?",
-  "Top 10 cueilleurs de la semaine en kg/h"
+  {t:"🌡️ Climat", q:[
+    "Quelles consignes ont changé dans les salles H depuis vendredi ?",
+    "Quelle salle a le déficit hydrique le plus élevé en ce moment ?",
+    "Température compost max de P03 depuis le remplissage",
+    "Quelles alertes climat sont encore ouvertes ?",
+    "Salles où le froid est saturé depuis 24 h",
+    "CO₂ moyen par salle H sur les dernières 12 h vs consigne"
+  ]},
+  {t:"🍄 Cueille & rendement", q:[
+    "Kg cueillis par salle hier, avec kg/m²",
+    "Rendement des 5 dernières cultures brunes vs blanches",
+    "Top 10 cueilleurs de la semaine en kg/h",
+    "Répartition des calibres par salle cette semaine",
+    "Kg/m² en V1, V2, V3 des cultures terminées ce mois-ci",
+    "Quelles lignes ont eu des problèmes de comptage hier ?"
+  ]},
+  {t:"📦 Pesée, équipes & terrain", q:[
+    "Kg conditionnés hier par qualité",
+    "Heures pointées vs planifiées par équipe la semaine dernière",
+    "Planning prévu des équipes pour les prochains jours",
+    "Dernières observations terrain par salle"
+  ]}
 ];
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -166,13 +183,13 @@ function render(){
   log.innerHTML = '';
   if (!hist.length){
     const w = document.createElement('div'); w.className = 'welcome';
-    w.innerHTML = '<h2>Bonjour 👋</h2>Posez une question sur les salles, la cueille, la pesée ou les heures. Les réponses viennent directement des données Fancom, Ridder et Factorial (lecture seule).<div class="chips">' +
-      SUGG.map(s => '<button class="chip">'+esc(s)+'</button>').join('') + '</div>';
+    w.innerHTML = '<h2>Bonjour 👋</h2>Posez une question sur les salles, la cueille, la pesée ou les heures. Les réponses viennent directement des données Fancom, Ridder et Factorial (lecture seule).' +
+      SUGG.map(g => '<div class="sg">'+esc(g.t)+'</div><div class="chips">' + g.q.map(s => '<button class="chip">'+esc(s)+'</button>').join('') + '</div>').join('');
     w.querySelectorAll('.chip').forEach(b => b.onclick = () => ask(b.textContent));
     log.appendChild(w);
   }
   hist.forEach((m, idx) => log.appendChild(bubble(m, idx)));
-  scroll();
+  if (hist.length) scroll(); else log.scrollTop = 0;
 }
 function bubble(m, idx){
   const d = document.createElement('div');
