@@ -583,8 +583,8 @@ function viewRendement(){
   </div>`;
   h+=flushCard(y);
   if(y.rows.length){
-    h+=dayChart('ymush','Champignons/m² cumulés', y.per.map(p=>({day:p.day,parts:[p.cumMushM2||0]})), ['var(--brown)'], ['Champignons/m² cumulés'], 0);
-    h+=dayChart('ycum','Kg/m² cumulés', y.per.map(p=>({day:p.day,parts:[p.cumm2||0]})), ['var(--beige)'], ['Kg/m² cumulés'], 2);
+    h+=dayChart('ymush','Champignons / jour', y.per.map(p=>({day:p.day,parts:[p.mush||0]})), ['var(--brown)'], ['Champignons / jour'], 0);
+    h+=dayChart('ycum','Kg / jour', y.per.map(p=>({day:p.day,parts:[p.kg||0]})), ['var(--beige)'], ['Kg / jour'], 0);
   }
   h+=`<div class="sec">Par jour</div><div class="card" style="padding:4px 10px"><table class="w" id="ytable"><thead><tr><th>Jour</th>${state.yroom==='all'?'<th>Salles</th>':''}<th>Kg</th><th>Kg/m²</th><th>Σ kg</th><th>Σ kg/m²</th></tr></thead><tbody>${y.per.map(p=>`<tr${p.kg?'':' class="muted"'}><td style="text-align:left">${esc(fmt.day(p.day))}</td>${state.yroom==='all'?`<td>${esc(p.rooms.join(' '))}</td>`:''}<td>${p.kg?fmt.n(p.kg):'–'}</td><td>${p.kg?fmt.n(p.kgm2,2):'–'}</td><td>${fmt.n(p.cum)}</td><td>${fmt.n(p.cumm2,2)}</td></tr>`).join('')}<tr style="font-weight:700"><td style="text-align:left">Total</td>${state.yroom==='all'?'<td></td>':''}<td>${fmt.n(y.t.kg)}</td><td>${fmt.n(y.t.kg/y.surf,2)}</td><td>${fmt.n(y.t.kg)}</td><td>${fmt.n(y.t.kg/y.surf,2)}</td></tr></tbody></table></div>`;
   h+=`<div class="row" style="gap:8px;margin-top:10px"><button class="btn" id="ycsv" style="flex:1">Exporter CSV</button>${(navigator.share)?`<button class="btn" id="yshare" style="flex:1">Partager</button>`:''}</div>`;
