@@ -175,6 +175,7 @@ Deno.serve(async (req: Request) => {
   const sqlRun: { sql: string; rows?: number; error?: string }[] = [];
   let lastTable: { columns: string[]; rows: unknown[][] } | null = null;
   let inTok = 0, outTok = 0, answer = "", err: string | null = null;
+  const sys = systemPrompt(); // calculé une fois : un prompt qui change (minute) invalide les blocs thinking
 
   try {
     for (let step = 0; step < MAX_STEPS; step++) {
@@ -184,7 +185,7 @@ Deno.serve(async (req: Request) => {
         headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
         body: JSON.stringify({
           model: MODEL, max_tokens: MAX_TOKENS,
-          system: [{ type: "text", text: systemPrompt(), cache_control: { type: "ephemeral" } }],
+          system: [{ type: "text", text: sys, cache_control: { type: "ephemeral" } }],
           tools: TOOLS, tool_choice: lastStep ? { type: "none" } : { type: "auto" },
           messages,
         }),
