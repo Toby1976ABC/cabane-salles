@@ -184,7 +184,7 @@ function render(){
   log.innerHTML = '';
   if (!hist.length){
     const w = document.createElement('div'); w.className = 'welcome';
-    w.innerHTML = '<h2>Bonjour 👋</h2>Posez une question sur les salles, la cueille, la pesée ou les heures. Les réponses viennent directement des données Fancom, Ridder et Factorial (lecture seule).' +
+    w.innerHTML = '<h2>Bonjour 👋</h2>Posez une question sur les salles, la cueille, la pesée ou les heures. Les réponses viennent directement des données Fancom, Ridder et Factorial (lecture seule). Le bot s\'appuie aussi sur le livre <i>Mushroom Signals</i> pour les consignes de conduite et le diagnostic des défauts.' +
       SUGG.map(g => '<div class="sg">'+esc(g.t)+'</div><div class="chips">' + g.q.map(s => '<button class="chip">'+esc(s)+'</button>').join('') + '</div>').join('');
     w.querySelectorAll('.chip').forEach(b => b.onclick = () => ask(b.textContent));
     log.appendChild(w);
