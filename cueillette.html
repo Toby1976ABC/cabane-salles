@@ -267,6 +267,25 @@ const BRUN=new Set(['H09','H10','H11','H12']);
 const pesF = room => BRUN.has(room)?state.bf:state.wf;
 const yRows = () => ((state.data.clean&&state.data.clean.length)?state.data.clean:state.data.rooms).map(r=>{ const f=pesF(r.room); return {...r,kg0:r.kg,kg:r.kg==null?r.kg:r.kg*f,g_avg:r.g_avg==null?r.g_avg:r.g_avg*f}; });
 const roomsOf = day => state.data.rooms.filter(r=>r.day===day).sort((a,b)=>roomOrder(a.room)-roomOrder(b.room));
+// Cueillette du jour : mêmes chiffres que l'onglet Rendement (pick_room_clean × facteur pesée) ;
+// repli sur le brut Ridder × facteur si la salle-jour n'est pas encore nettoyée
+function roomsClean(day){
+  const cl=new Map((state.data.clean||[]).filter(c=>c.day===day).map(c=>[c.room,c]));
+  return roomsOf(day).map(r=>{ const c=cl.get(r.room), f=pesF(r.room), b=c||r;
+    const kg=b.kg==null?null:b.kg*f, mush=b.mush;
+    return {...r, n:b.n, mush, kg, g_avg:b.g_avg==null?null:b.g_avg*f, kg_raw:r.kg, kg_h:r.hours&&kg!=null?kg/r.hours:null, per_min:r.hours?mush/r.hours/60:null, f, cleaned:!!c, bad_cnt:c?c.bad_cnt||0:0, bad_w:c?c.bad_w||0:0}; });
+}
+// kg cueilleur recalés au prorata de leur(s) salle(s) : somme des cueilleurs = kg corrigés des salles
+function pickersClean(day, rooms){
+  const by=new Map(rooms.map(r=>[r.room,r]));
+  return state.data.pickers.filter(p=>p.day===day).map(p=>{
+    const rs=String(p.rooms||'').split(' ').map(x=>by.get(x)).filter(Boolean);
+    const raw=sum(rs,r=>r.kg_raw||0), cor=sum(rs,r=>r.kg||0);
+    const k=raw>0?cor/raw:(rs.length?rs[0].f:state.wf);
+    const kg=p.kg==null?null:p.kg*k;
+    return {...p, kg, kg_h:p.hours&&kg!=null?kg/p.hours:p.kg_h};
+  }).sort((a,b)=>(b.kg||0)-(a.kg||0));
+}
 function totals(rows){
   const mush=sum(rows,r=>r.mush), kg=sum(rows,r=>r.kg), hours=sum(rows,r=>r.hours);
   const n=[0,1,2,3,4,5].map(i=>sum(rows,r=>r.n[i]));
@@ -296,10 +315,10 @@ function render(){
   main.innerHTML=html; bind();
 }
 const diam=n=>{ const tot=sum(n); return tot?sum(n.map((v,i)=>v*CAL[i]))/tot:null; };
-function kpis(t, pickers, withDiam){
+function kpis(t, pickers, withDiam, kgLabel){
   return `<div class="kpis">
     <div class="kpi"><div class="v">${fmt.k(t.mush)}</div><div class="l">Champignons</div></div>
-    <div class="kpi"><div class="v">${fmt.n(t.kg)}<span class="u">kg</span></div><div class="l">Kg estimés</div></div>
+    <div class="kpi"><div class="v">${fmt.n(t.kg)}<span class="u">kg</span></div><div class="l">${kgLabel||'Kg estimés'}</div></div>
     <div class="kpi"><div class="v">${pickers!=null?fmt.n(pickers):'–'}</div><div class="l">Cueilleurs</div></div>
     <div class="kpi"><div class="v">${fmt.n(t.kg_h,1)}</div><div class="l">Kg/h moyen</div></div>
     <div class="kpi"><div class="v">${fmt.n(t.per_min,1)}</div><div class="l">Champ./min</div></div>
@@ -318,7 +337,7 @@ function calBars(n){
 function roomCard(r){
   return `<div class="rc" data-room="${r.room}" style="cursor:pointer"><div class="top"><span class="name">${r.room}</span><span class="small muted">${fmt.n(r.pickers)} cueilleur${r.pickers>1?'s':''} · ${fmt.n(r.hours,1)} h</span><span class="kg">${fmt.n(r.kg)} <small>kg</small></span></div>
     <div class="vals"><span>Champignons <b>${fmt.k(r.mush)}</b></span><span>Kg/h <b>${fmt.n(r.kg_h,1)}</b></span><span>Champ./min <b>${fmt.n(r.per_min,1)}</b></span><span>g moyen <b>${fmt.n(r.g_avg,1)}</b></span><span>Diamètre moyen <b>${fmt.n(diam(r.n),1)} mm</b></span></div>
-    ${calBars(r.n)}${r.not_sorting?`<div class="small" style="color:var(--crit);margin-top:4px">${r.not_sorting} ligne${r.not_sorting>1?'s':''} sans tri</div>`:''}<div class="small" style="color:var(--brown);text-align:right;margin-top:4px">Détail par ligne ›</div></div>`;
+    ${calBars(r.n)}${r.f!=null?`<div class="small muted" style="margin-top:4px">${r.cleaned?'Nettoyé':'Brut Ridder'} · pesée × ${fmt.n(r.f,2)}${r.cleaned&&r.kg_raw!=null?` · Ridder brut ${fmt.n(r.kg_raw)} kg`:''}${r.bad_w?` · poids écarté sur ${r.bad_w} ligne${r.bad_w>1?'s':''}`:''}${r.bad_cnt?` · comptage écarté sur ${r.bad_cnt} ligne${r.bad_cnt>1?'s':''}`:''}</div>`:''}${r.not_sorting?`<div class="small" style="color:var(--crit);margin-top:4px">${r.not_sorting} ligne${r.not_sorting>1?'s':''} sans tri</div>`:''}<div class="small" style="color:var(--brown);text-align:right;margin-top:4px">Détail par ligne ›</div></div>`;
 }
 // ---------- détail d'une salle : lignes et salariés sur les N dernières heures ----------
 async function loadLines(){
@@ -365,10 +384,11 @@ function viewRoomLines(){
 }
 function viewJour(){
   const d=state.data; const list=d.dayList; const i=list.indexOf(state.day);
-  const rows=roomsOf(state.day); const t=totals(rows);
-  const pk=d.pickers.filter(p=>p.day===state.day).sort((a,b)=>(b.kg||0)-(a.kg||0));
+  const rows=roomsClean(state.day); const t=totals(rows);
+  const pk=pickersClean(state.day, rows);
   let h=`<div class="daynav"><button id="prevDay" ${i<=0?'disabled':''}>‹</button><div class="d">${esc(fmt.dayLong(state.day))}</div><button id="nextDay" ${i>=list.length-1?'disabled':''}>›</button></div>`;
-  h+=kpis(t, new Set(pk.map(p=>p.no)).size||null, true);
+  h+=kpis(t, new Set(pk.map(p=>p.no)).size||null, true, 'Kg corrigés');
+  if(rows.length) h+=`<p class="help">Chiffres nettoyés et recalés sur la pesée, identiques à l'onglet Rendement : lignes Ridder erronées exclues, kg × ${fmt.n(state.wf,2)} en blanc, × ${fmt.n(state.bf,2)} en brun (H09–H12). Kg des cueilleurs recalés au prorata de leur salle.${rows.some(r=>!r.cleaned)?' Salles marquées « Brut Ridder » : pas encore nettoyées, seul le facteur pesée est appliqué.':''}</p>`;
   h+=`<div class="sec">Par salle</div>`+ (rows.length? rows.map(roomCard).join('') : '<div class="empty">Pas de cueillette ce jour</div>');
   if(pk.length){ h+=`<div class="sec">Cueilleurs du jour (${pk.length})</div><div class="card" style="padding:4px 10px"><table class="w p"><thead><tr><th>Nom</th><th>H</th><th>Kg</th><th>Kg/h</th><th>vs salle</th></tr></thead><tbody>${pk.map(p=>`<tr data-picker="${p.no}"><td class="nm">${esc(p.name)}<small>${p.no} · ${esc(p.rooms||'')}</small></td><td>${fmt.n(p.hours,1)}</td><td>${fmt.n(p.kg)}</td><td>${fmt.n(p.kg_h,1)}</td><td><span class="vs" style="background:${vsColor(p.vs)}">${p.vs!=null?fmt.n(p.vs):'–'}</span></td></tr>`).join('')}</tbody></table></div>`; }
   return h;
