@@ -10,6 +10,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 const MODEL = Deno.env.get("CHAT_MODEL") ?? "claude-sonnet-5-5";
 const DAILY_CAP = Number(Deno.env.get("CHAT_DAILY_CAP") ?? "300");
 const MAX_STEPS = 8;
+const MAX_TOKENS = 8000;
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -182,7 +183,7 @@ Deno.serve(async (req: Request) => {
         method: "POST",
         headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
         body: JSON.stringify({
-          model: MODEL, max_tokens: 2000,
+          model: MODEL, max_tokens: MAX_TOKENS,
           system: [{ type: "text", text: systemPrompt(), cache_control: { type: "ephemeral" } }],
           tools: TOOLS, tool_choice: lastStep ? { type: "none" } : { type: "auto" },
           messages,
@@ -194,8 +195,19 @@ Deno.serve(async (req: Request) => {
       outTok += j.usage?.output_tokens ?? 0;
       messages.push({ role: "assistant", content: j.content });
       const uses = (j.content as { type: string; id: string; name: string; input: { sql: string } }[]).filter((c) => c.type === "tool_use");
+      const texte = (j.content as { type: string; text?: string }[]).filter((c) => c.type === "text").map((c) => c.text).join("\n").trim();
+      if (j.stop_reason === "max_tokens" && uses.length) {
+        // Requête SQL coupée par la limite de tokens : on retire l'appel incomplet et on demande de découper.
+        messages.pop();
+        const last = messages[messages.length - 1];
+        const note = "(Ton message précédent a été coupé par la limite de longueur pendant l'écriture d'une requête SQL. Découpe-la en requêtes plus courtes, ou rédige directement ta réponse finale.)";
+        if (Array.isArray(last.content)) last.content = [...(last.content as unknown[]), { type: "text", text: note }];
+        else last.content = `${last.content}\n\n${note}`;
+        continue;
+      }
       if (j.stop_reason !== "tool_use" || !uses.length) {
-        answer = (j.content as { type: string; text?: string }[]).filter((c) => c.type === "text").map((c) => c.text).join("\n").trim();
+        answer = texte;
+        if (answer && j.stop_reason === "max_tokens") answer += "\n\n_(Réponse tronquée : posez la question salle par salle pour plus de détail.)_";
         break;
       }
       const results = [];
