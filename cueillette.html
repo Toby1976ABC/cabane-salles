@@ -166,6 +166,15 @@ table.w tr.muted td{color:var(--muted)}
 .rc{width:100%;text-align:left;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:12px 14px;margin-bottom:8px;position:relative}
 .rc .top{display:flex;align-items:baseline;gap:10px}
 .rc .name{font-size:20px;font-weight:700}
+.rc .top.st{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
+.rc .top.st .kg{margin-left:0;text-align:right;white-space:nowrap}
+.rc .fj{font-size:18px;font-weight:800;letter-spacing:.02em}
+.rc .cum{border-top:1px solid var(--grid);margin-top:8px;padding-top:8px}
+.rc .cum .g{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;text-align:center;margin-top:4px}
+.rc .cum .l{font-size:12px;font-weight:700;color:var(--ink2)}
+.rc .cum .v{font-size:22px;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums}
+.rc .cum .k{font-size:11px;color:var(--muted);white-space:nowrap}
+.rc .cum .tot{border-left:1px solid var(--grid)}
 .rc .kg{margin-left:auto;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
 .rc .kg small{font-size:11px;color:var(--muted);font-weight:500}
 .rc .vals{display:flex;gap:12px;font-size:13px;color:var(--ink2);flex-wrap:wrap;margin-top:2px}
@@ -246,6 +255,7 @@ async function load(){
     j.clean=(j.clean||[]).map(a=>({day:a[0],room:a[1],n:[a[2],a[3],a[4],a[5],a[6],a[7]],mush:a[8],hours:a[9],kg:a[10],g_avg:a[11],g_src:a[12],lines:a[13],bad_cnt:a[14],bad_w:a[15]}));
     j.pickers=(j.pickers||[]).map(a=>({day:a[0],no:a[1],name:a[2],rooms:a[3],mush:a[4],hours:a[5],per_min:a[6],kg:a[7],kg_h:a[8],vs:a[9]}));
     j.lines=(j.lines||[]).map(a=>({day:a[0],line:a[1],room:a[2],hours:a[3],mush:a[4],pct75:a[5],issue:a[6],not_sorting:a[7]}));
+    j.stages=new Map((j.stages||[]).map(a=>[a[0]+'|'+a[1],{cons:a[2]||[],flush:a[3],fday:a[4],cum:a[5]||[]}]));
     j.dayList=[...new Set(j.rooms.map(r=>r.day))].sort();
     j.crops=(j.crops||[]).map(a=>({room:a[0],week:a[1],start:a[2],end:a[3],transferred:a[4]}));
     const f=j.fact||{}; j.fact={synced_at:f.synced_at,
@@ -335,10 +345,22 @@ function calBars(n){
   const tot=sum(n)||1; const mx=Math.max(...n)/tot||1;
   return `<div style="margin-top:6px">${n.map((v,i)=>`<div class="hbar hb2"><span>${CAL[i]} mm</span><div class="bw"><i style="width:${(100*(v/tot)/mx).toFixed(1)}%;background:${CALC[i]}"></i></div><span class="pc">${(100*v/tot).toFixed(0)} %</span></div>`).join('')}</div>`;
 }
+// cumul de la culture depuis la volée 1, jusqu'au jour affiché (chiffres nettoyés ; kg × facteur pesée ; surface de l'onglet Rendement)
+function cumBlock(st,room){
+  if(!st||!st.cum.length) return '';
+  const a=state.yarea, f=pesF(room), by=new Map(st.cum.map(c=>[c[0],c]));
+  const cell=(l,m,kg,cls)=>`<div class="${cls||''}"><div class="l">${l}</div><div class="v">${m!=null?fmt.n(m/a):'–'}</div><div class="k">${kg!=null?fmt.n(kg*f/a,1)+' kg/m²':'&nbsp;'}</div></div>`;
+  return `<div class="cum"><div class="small muted">Rendement cumulé depuis la volée 1 · champignons/m²</div><div class="g">${[1,2,3].map(n=>{ const c=by.get(n); return cell('V'+n,c?c[1]:null,c?c[2]:null); }).join('')}${cell('TOTAL',sum(st.cum,c=>c[1]),sum(st.cum,c=>c[2]),'tot')}</div></div>`;
+}
 function roomCard(r){
-  return `<div class="rc" data-room="${r.room}" style="cursor:pointer"><div class="top"><span class="name">${r.room}</span><span class="small muted">${fmt.n(r.pickers)} cueilleur${r.pickers>1?'s':''} · ${fmt.n(r.hours,1)} h</span><span class="kg">${fmt.n(r.kg)} <small>kg</small></span></div>
-    <div class="vals"><span>Champignons <b>${fmt.k(r.mush)}</b></span><span>Kg/h <b>${fmt.n(r.kg_h,1)}</b></span><span>Champ./min <b>${fmt.n(r.per_min,1)}</b></span><span>g moyen <b>${fmt.n(r.g_avg,1)}</b></span><span>Diamètre moyen <b>${fmt.n(diam(r.n),1)} mm</b></span></div>
-    ${calBars(r.n)}${r.f!=null?`<div class="small muted" style="margin-top:4px">${r.cleaned?'Nettoyé':'Brut Ridder'} · pesée × ${fmt.n(r.f,2)}${r.cleaned&&r.kg_raw!=null?` · Ridder brut ${fmt.n(r.kg_raw)} kg`:''}${r.bad_w?` · poids écarté sur ${r.bad_w} ligne${r.bad_w>1?'s':''}`:''}${r.bad_cnt?` · comptage écarté sur ${r.bad_cnt} ligne${r.bad_cnt>1?'s':''}`:''}</div>`:''}${r.not_sorting?`<div class="small" style="color:var(--crit);margin-top:4px">${r.not_sorting} ligne${r.not_sorting>1?'s':''} sans tri</div>`:''}<div class="small" style="color:var(--brown);text-align:right;margin-top:4px">Détail par ligne ›</div></div>`;
+  // volée + jour de volée (fancom.volees_cache, J1 = 1er jour de cueille de la volée) et consigne = activité du pointage Ridder (part des heures, ordre chronologique, < 5 % masqué) ; absents si la base ne les envoie pas
+  const st=state.data.stages.get(r.day+'|'+r.room);
+  const cs=st?st.cons.filter(c=>c[1]>=5):[];
+  const cons=st?`<div class="vals"><span>Consigne Cueillette ${cs.length?cs.map(c=>`<b>${esc(c[0])}</b>${cs.length>1?` <span class="small muted">${fmt.n(c[1])} %</span>`:''}`).join(' · '):'<b>–</b>'}</span></div>`:'';
+  return `<div class="rc" data-room="${r.room}" style="cursor:pointer"><div class="top st"><span class="name">${r.room}</span><span class="fj">${st&&st.flush?`F${st.flush}J${st.fday}`:''}</span><span class="kg">${fmt.n(r.kg)} <small>kg</small></span></div>
+    <div class="small muted" style="margin-top:2px">${fmt.n(r.pickers)} cueilleur${r.pickers>1?'s':''} · ${fmt.n(r.hours,1)} h</div>
+    <div class="vals"><span>Champ./m² <b>${fmt.n(r.mush/state.yarea)}</b></span><span>Kg/h <b>${fmt.n(r.kg_h,1)}</b></span><span>Champ./min <b>${fmt.n(r.per_min,1)}</b></span><span>g moyen <b>${fmt.n(r.g_avg,1)}</b></span><span>Diamètre moyen <b>${fmt.n(diam(r.n),1)} mm</b></span></div>${cons}
+    ${calBars(r.n)}${r.f!=null?`<div class="small muted" style="margin-top:4px">${r.cleaned?'Nettoyé':'Brut Ridder'} · pesée × ${fmt.n(r.f,2)}${r.cleaned&&r.kg_raw!=null?` · Ridder brut ${fmt.n(r.kg_raw)} kg`:''}${r.bad_w?` · poids écarté sur ${r.bad_w} ligne${r.bad_w>1?'s':''}`:''}${r.bad_cnt?` · comptage écarté sur ${r.bad_cnt} ligne${r.bad_cnt>1?'s':''}`:''}</div>`:''}${r.not_sorting?`<div class="small" style="color:var(--crit);margin-top:4px">${r.not_sorting} ligne${r.not_sorting>1?'s':''} sans tri</div>`:''}<div class="small" style="color:var(--brown);text-align:right;margin-top:4px">Détail par ligne ›</div>${cumBlock(st,r.room)}</div>`;
 }
 // ---------- détail d'une salle : lignes et salariés sur les N dernières heures ----------
 async function loadLines(){
