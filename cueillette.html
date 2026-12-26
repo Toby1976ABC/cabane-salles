@@ -251,6 +251,7 @@ async function load(){
     const f=j.fact||{}; j.fact={synced_at:f.synced_at,
       planning:(f.planning||[]).map(a=>({day:a[0],team:a[1],grp:a[2],emp:a[3]||0,hours:+a[4]||0})),
       attendance:(f.attendance||[]).map(a=>({day:a[0],name:a[1],team:a[2],grp:a[3],worked:+a[4]||0,planned:a[5]==null?null:+a[5]})),
+      condi:Object.fromEntries((f.cueille_condi||[]).map(a=>[a[0],+a[1]||0])),
       absences:(f.absences||[]).map(a=>({day:a[0],name:a[1],team:a[2],type:a[3]}))};
     j.fact.attDays=[...new Set(j.fact.attendance.map(a=>a.day))].sort();
     if(!state.eqDay || !j.fact.attDays.includes(state.eqDay)) state.eqDay=j.fact.attDays[j.fact.attDays.length-1]||null;
@@ -486,13 +487,13 @@ function viewPlanning(){
   // average work rate over the last 7 picking days (team level)
   const last=d.dayList.slice(-7); const rows=d.rooms.filter(r=>last.includes(r.day)); const t=totals(rows);
   const kgh=t.kg_h||0, pm=t.per_min||0, gavg=t.g||0;
-  // observed efficiency: Ridder picking hours vs planned cueille hours on common days
-  const obs=[]; last.forEach(day=>{ const ph=sum(f.planning.filter(p=>p.day===day&&p.grp==='cueille'),p=>p.hours); const rh=sum(d.rooms.filter(r=>r.day===day),r=>r.hours); if(ph>0&&rh>0) obs.push(rh/ph); });
-  const obsEff=obs.length?100*sum(obs)/obs.length:null;
+  // observed efficiency: Ridder picking hours vs hours actually worked (Factorial clockings, Cueille 1-8) minus their packing hours (Ridder: robots, manual packing, filming, bulk, trays, repacking), last 7 complete days with clockings, today excluded
+  const obs=[]; d.dayList.filter(x=>x<today).reverse().forEach(day=>{ if(obs.length>=7) return; const wh=sum(f.attendance.filter(a=>a.day===day&&/^Cueille [1-8]$/.test(a.team||'')),a=>a.worked)-(f.condi[day]||0); const rh=sum(d.rooms.filter(r=>r.day===day),r=>r.hours); if(wh>0&&rh>0) obs.push({day,v:rh/wh}); });
+  const obsEff=obs.length?100*sum(obs,o=>o.v)/obs.length:null;
   const eff=state.eff/100;
   let h=`<div class="card"><div class="row"><div class="grow" style="font-weight:600">Efficience cueille</div><div style="font-size:22px;font-weight:700;color:var(--brown)">${state.eff} %</div></div>
     <input type="range" id="eff" min="40" max="100" step="5" value="${state.eff}" style="width:100%;accent-color:var(--brown);margin:6px 0">
-    <div class="small muted">Part des heures planifiées réellement passées à cueillir (tri, nettoyage, déplacements exclus).${obsEff?` Observé sur ${obs.length} j : <b>${fmt.n(obsEff)} %</b> (heures Ridder / heures planifiées).`:''}</div></div>`;
+    <div class="small muted">Part des heures travaillées passées à cueillir, hors conditionnement.${obsEff?` Observé sur ${obs.length} j (${esc(fmt.day(obs[obs.length-1].day))} → ${esc(fmt.day(obs[0].day))}, hors aujourd’hui) : <b>${fmt.n(obsEff)} %</b> (heures Ridder / heures pointées Cueille 1 à 8, moins leurs heures de robots, filmage et autre conditionnement).`:''}</div></div>`;
   h+=`<div class="kpis"><div class="kpi"><div class="v">${fmt.n(kgh,1)}</div><div class="l">Kg/h moyen (7 j)</div></div><div class="kpi"><div class="v">${fmt.n(pm,1)}</div><div class="l">Champ./min (7 j)</div></div><div class="kpi"><div class="v">${fmt.n(gavg,1)}<span class="u">g</span></div><div class="l">g / champignon</div></div></div>`;
   const days=[...new Set(f.planning.map(p=>p.day))].filter(x=>x>=today).sort().slice(0,8);
   if(!days.length){ h+=`<div class="empty">Aucun planning Factorial chargé pour les jours à venir.<br><span class="small">La tâche quotidienne synchronise le planning des 7 prochains jours.</span></div>`; return h; }
@@ -514,7 +515,7 @@ function viewPlanning(){
 // ---------- Rendement cumulé (kg et kg/m²) ----------
 const addDays=(d,n)=>{ const x=new Date(d+'T12:00:00'); x.setDate(x.getDate()+n); return x.toISOString().slice(0,10); };
 const dayDiff=(a,b)=>Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/864e5);
-function yieldDaysNeeded(){ const d=state.data; const base=state.view==='rendement'?Math.max(state.ydays,35):state.ydays; if(!d||!state.yend||state.yend>=d.last_day) return base; return base+dayDiff(state.yend,d.last_day); }
+function yieldDaysNeeded(){ const d=state.data; const base=state.view==='rendement'?Math.max(state.ydays,35):state.view==='planning'?Math.max(state.ydays,14):state.ydays; if(!d||!state.yend||state.yend>=d.last_day) return base; return base+dayDiff(state.yend,d.last_day); }
 // volées (flushes) de la culture en cours à la date de fin : groupes de jours de cueille >= 150 kg séparés par >= 4 jours
 function flushCalc(room,end){
   const d=state.data; const all=yRows().filter(r=>r.room===room&&r.day<=end&&r.mush>0).sort((a,b)=>a.day<b.day?-1:1);
