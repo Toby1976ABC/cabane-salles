@@ -214,6 +214,14 @@ table.w tr{cursor:pointer}
 .obshint.crit,.obsst.crit{background:var(--crit-bg);color:var(--crit)}
 .obsmsg{margin-top:12px;font-size:14px;font-weight:600;color:var(--brown)}
 .obsrow .obsst{font-size:13px;margin-top:6px;padding:5px 9px;border-radius:8px;display:inline-block}
+.obsph{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.obsph figure{margin:0;position:relative;font-size:12px;line-height:1.3;color:var(--ink2)}
+.obsph img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--wash);margin-bottom:3px}
+.obsph a{color:inherit;text-decoration:none}
+.obsph figure button{position:absolute;top:0;right:0;width:40px;height:40px;font-size:15px;color:#fff;text-shadow:0 0 4px #000,0 0 4px #000}
+.obscam{display:flex;gap:8px;margin-top:8px}
+.obscam button{flex:1;padding:12px 6px;border-radius:12px;border:1px solid var(--brown);color:var(--brown);font-weight:600;font-size:15px}
+.obscam button:disabled{opacity:.45}
 .obstags{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
 .obstags span{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--wash);color:var(--ink2)}
 .sug{border-left:4px solid var(--warn)}.sug.agir{border-left-color:var(--crit)}
@@ -308,6 +316,11 @@ Object.assign(EN,{'Terrain':'Field','Observations terrain':'Field observations',
  'L’air, le compost, l’HR et la phase Fancom du moment sont ajoutés automatiquement.':'Current air, compost, RH and Fancom phase are added automatically.',
  'Supprimer':'Delete','Supprimer cette observation ?':'Delete this observation?','Remplissez au moins un champ.':'Fill in at least one field.','T° de surface entre 5 et 45 °C.':'Surface temp. between 5 and 45 °C.',
  'Observation enregistrée ✓':'Observation saved ✓','gobetage':'casing'});
+Object.assign(EN,{'Photos du gobetage':'Casing photos','Étagère':'Shelf','Position':'Position','Entrée':'Door','Milieu':'Middle','Fond':'Back','Ét.':'Sh.','Prendre une photo':'Take a photo','Galerie':'Gallery',
+ 'Choisissez l’étagère et la position, puis photographiez : cadre 20 × 20 cm à plat, téléphone à l’aplomb. Date et heure ajoutées automatiquement.':'Choose shelf and position, then take the photo: 20 × 20 cm frame laid flat, phone directly above. Date and time are added automatically.',
+ 'Retirer la photo':'Remove photo','Préparation de la photo…':'Preparing photo…','Photo illisible.':'Unreadable photo.','18 photos maximum par observation.':'18 photos maximum per observation.','Photo trop ancienne (60 jours maximum).':'Photo too old (60 days maximum).',
+ 'Envoi des photos':'Sending photos','Observation enregistrée, mais photos non envoyées. Appuyez sur Renvoyer les photos.':'Observation saved, but photos not sent. Tap Resend photos.','Renvoyer les photos':'Resend photos',
+ 'Ouvrir la photo':'Open photo'});
 Object.assign(EN,{'Suggestion':'Suggestion','Analyse de la salle en cours…':'Analysing the room…','Actualiser la suggestion':'Refresh','Réessayer':'Try again',
  'Cela peut prendre jusqu’à une minute. Les données restent visibles ci-dessous.':'This can take up to a minute. The data stays visible below.',
  'À valider par le chef de culture. Rien n’est modifié dans Fancom.':'To be approved by the head grower. Nothing is changed in Fancom.',
@@ -1003,10 +1016,15 @@ function bindSug(){
 }
 
 // ---------- observations terrain ----------
-const OBS = { byRoom:{}, loading:{}, sending:false, msg:'', form:{} };
+const OBS = { byRoom:{}, loading:{}, sending:false, msg:'', form:{}, drafts:{}, prep:false };
 const OBS_TOUCH = [['froid','Froid'],['neutre','Neutre'],['chaud','Chaud']];
 const OBS_CASING = [['sec','Sec'],['bon','Bon'],['humide','Humide'],['detrempe','Détrempé']];
 const OBS_EVEN = [['homogene','Homogène'],['irregulier','Irrégulier'],['taches','Taches']];
+const OBS_SHELF = [1,2,3,4,5,6].map(n=>[String(n),String(n)]);
+const OBS_POS = [['1','Entrée'],['2','Milieu'],['3','Fond']];
+const PHOTO_API = API.replace(/mobile$/,'terrain-photo');
+const obsHasPhotos = room => /^P\d/.test(room);   // photos : salles P seulement
+const obsWhere = (s,p) => [s?`${t('Ét.')} ${s}`:'', p?obsLbl(OBS_POS,String(p)):''].filter(Boolean).join(' · ');
 const obsLbl = (list,v) => { const x=list.find(a=>a[0]===v); return x?t(x[1]):''; };
 function wetBulb(T,RH){ if(T==null||RH==null) return null; return T*Math.atan(0.151977*Math.sqrt(RH+8.313659))+Math.atan(T+RH)-Math.atan(RH-1.676331)+0.00391838*Math.pow(RH,1.5)*Math.atan(0.023101*RH)-4.686035; }
 function obsVerdict(st, wb){
@@ -1022,7 +1040,9 @@ async function loadObs(room, force){
   try{
     const r=await fetch(`${API}?obs=1&k=${encodeURIComponent(KEY)}&room=${encodeURIComponent(room)}&days=45`,{cache:'no-store'});
     const b=await r.json(); if(!r.ok) throw new Error(b.error||r.status);
-    OBS.byRoom[room]={at:Date.now(), rows:b};
+    let urls={};
+    if(b.some(x=>x.photos&&x.photos.length)) try{ const u=await fetch(`${PHOTO_API}?urls=1&k=${encodeURIComponent(KEY)}&room=${encodeURIComponent(room)}&days=45`,{cache:'no-store'}); if(u.ok) urls=await u.json(); }catch(e){}
+    OBS.byRoom[room]={at:Date.now(), rows:b, urls};
   }catch(e){ OBS.byRoom[room]={at:Date.now(), rows:[], err:String(e.message||e)}; }
   OBS.loading[room]=false; if(state.room===room) render();
 }
@@ -1035,6 +1055,7 @@ function obsCard(room){
     if(last.surface_temp!=null) bits.push(`${t('surface')} ${fmt.n(last.surface_temp,1)} °C`);
     if(last.touch) bits.push(obsLbl(OBS_TOUCH,last.touch).toLowerCase());
     if(last.pinset) bits.push(`pinset ${last.pinset}/5`);
+    if(last.photos&&last.photos.length) bits.push(`${last.photos.length} photo${last.photos.length>1?'s':''}`);
     s=`<div class="small ink2" style="margin-top:3px">${t('Dernière')} : ${esc(fmt.dt(last.at))}${last.author?' · '+esc(last.author):''}${bits.length?' — '+esc(bits.join(' · ')):''}</div>`;
   } else if(o) s=`<div class="small muted" style="margin-top:3px">${t('Aucune observation sur 45 jours')}</div>`;
   return `<button class="card obsbtn" id="obsOpen"><div class="row"><div class="grow" style="text-align:left"><div style="font-size:15px;font-weight:600">${t('Observations terrain')}${o&&o.rows&&o.rows.length?` <span class="muted" style="font-weight:400">(${o.rows.length})</span>`:''}</div>${s}</div><span class="obsplus">+</span></div></button>`;
@@ -1044,7 +1065,7 @@ function segObs(name, list, cur){
 }
 function viewObs(r){
   const room=r.Salle; const o=OBS.byRoom[room]; if(!o) loadObs(room);
-  const f=OBS.form; if(f.room!==room){ OBS.form={room, author:(()=>{try{return localStorage.getItem('cabane.author')||''}catch(e){return ''}})()}; }
+  const f=OBS.form; if(f.room!==room){ if(f.photos&&f.photos.length) OBS.drafts[f.room]=f; const d=OBS.drafts[room]; delete OBS.drafts[room]; OBS.form=d||{room, author:(()=>{try{return localStorage.getItem('cabane.author')||''}catch(e){return ''}})()}; }
   const F=OBS.form;
   const wb=wetBulb(r['Air °C'], r['HR %']);
   const v=obsVerdict(F.surface_temp===''||F.surface_temp==null?null:+F.surface_temp, wb);
@@ -1058,10 +1079,11 @@ function viewObs(r){
     <label>${t('Gobetage')}</label>${segObs('casing',OBS_CASING,F.casing)}
     <label>${t('Pinset')} <span class="u">${t('1 = rien · 3 = normal · 5 = très piqué')}</span></label>${segObs('pinset',[['1','1'],['2','2'],['3','3'],['4','4'],['5','5']],F.pinset)}
     <label>${t('Répartition')}</label>${segObs('evenness',OBS_EVEN,F.evenness)}
+    ${obsHasPhotos(room)?obsPhotoForm(F):''}
     <label>${t('Note')}</label><textarea id="obsNote" rows="2" maxlength="500" placeholder="${t('ex. bords plus secs, piqûre surtout côté porte…')}">${esc(F.note||'')}</textarea>
     <label>${t('Qui')}</label><input id="obsAuthor" type="text" maxlength="40" value="${esc(F.author||'')}" placeholder="${t('Prénom')}">
     ${OBS.msg?`<div class="obsmsg">${esc(OBS.msg)}</div>`:''}
-    <button class="go" type="submit" ${OBS.sending?'disabled':''}>${OBS.sending?t('Envoi…'):t('Enregistrer')}</button>
+    <button class="go" type="submit" ${OBS.sending?'disabled':''}>${OBS.sending?(OBS.prog||t('Envoi…')):t(F.obsId?'Renvoyer les photos':'Enregistrer')}</button>
     <p class="help" style="margin:8px 0 0">${t('L’air, le compost, l’HR et la phase Fancom du moment sont ajoutés automatiquement.')}</p>
   </form>`;
   h+=`<div class="sec">${t('Historique')} (45 ${t('j')})</div>`;
@@ -1075,9 +1097,77 @@ function viewObs(r){
       <div class="small ink2">${esc(x.phase||'')}${x.crop_day!=null?` · J${fmt.n(x.crop_day,1)}`:''} · ${t('air')} ${fmt.n(x.air,1)} · compost ${fmt.n(x.compost,1)} · ${t('HR')} ${fmt.n(x.rh)} % · ${t('T° humide')} ${fmt.n(x.wet_bulb,1)}</div>
       ${x.surface_temp!=null?`<div class="obsst ${vv?vv.c:''}">${t('Surface')} <b>${fmt.n(x.surface_temp,1)} °C</b>${vv?` (${x.surface_temp-x.wet_bulb>=0?'+':''}${fmt.n(x.surface_temp-x.wet_bulb,1)}) → ${esc(vv.s)}`:''}</div>`:''}
       ${tags.length?`<div class="obstags">${tags.map(s=>`<span>${esc(s)}</span>`).join('')}</div>`:''}
+      ${x.photos&&x.photos.length?`<div class="obsph">${x.photos.map(p=>{ const u=(o.urls||{})[p.path]||{}, c=`${esc(obsWhere(p.shelf,p.position))}<br>${esc(fmt.dt(p.at))}`; return `<figure>${u.full?`<a href="${esc(u.full)}" target="_blank" rel="noopener" aria-label="${t('Ouvrir la photo')} ${esc(obsWhere(p.shelf,p.position))}"><img loading="lazy" alt="" src="${esc(u.thumb||u.full)}">${c}</a>`:c}</figure>`; }).join('')}</div>`:''}
       ${x.note?`<div class="small" style="margin-top:4px">${esc(x.note)}</div>`:''}</div>`;
   }).join('');
   return h;
+}
+function obsPhotoForm(F){
+  const ph=F.photos||[], ready=F.shelf&&F.position&&!OBS.prep&&!OBS.sending;
+  return `<label>${t('Photos du gobetage')}</label>
+    <div class="obshint" style="margin:0 0 8px">${t('Choisissez l’étagère et la position, puis photographiez : cadre 20 × 20 cm à plat, téléphone à l’aplomb. Date et heure ajoutées automatiquement.')}</div>
+    <label>${t('Étagère')}</label>${segObs('shelf',OBS_SHELF,F.shelf)}
+    <label>${t('Position')}</label>${segObs('position',OBS_POS,F.position)}
+    <div class="obscam"><button type="button" data-cam="camera" ${ready?'':'disabled'}>${OBS.prep?t('Préparation de la photo…'):t('Prendre une photo')}</button><button type="button" data-cam="gallery" style="flex:.6" ${ready?'':'disabled'}>${t('Galerie')}</button></div>
+    ${ph.length?`<div class="obsph">${ph.map((p,i)=>`<figure><img alt="" src="${p.url}">${OBS.sending?'':`<button type="button" data-phdel="${i}" aria-label="${t('Retirer la photo')}">✕</button>`}${esc(obsWhere(p.shelf,p.position))}<br>${esc(fmt.dt(p.at))}</figure>`).join('')}</div>`:''}`;
+}
+// Date de prise de vue écrite par l'appareil dans le JPEG (EXIF DateTimeOriginal), sinon null
+async function exifDate(file){
+  try{
+    const v=new DataView(await file.slice(0,262144).arrayBuffer()); if(v.getUint16(0)!==0xFFD8) return null;
+    let o=2; while(o+4<v.byteLength){ const m=v.getUint16(o), len=v.getUint16(o+2); if((m&0xFF00)!==0xFF00) return null;
+      if(m===0xFFE1 && v.getUint32(o+4)===0x45786966){
+        const b=o+10, le=v.getUint16(b)===0x4949, u16=x=>v.getUint16(b+x,le), u32=x=>v.getUint32(b+x,le);
+        const find=(ifd,tag)=>{ for(let i=0,n=u16(ifd);i<n;i++) if(u16(ifd+2+i*12)===tag) return u32(ifd+10+i*12); return null; };
+        const ex=find(u32(4),0x8769); const at=ex&&find(ex,0x9003); if(!at) return null;
+        let s=''; for(let i=0;i<19;i++) s+=String.fromCharCode(v.getUint8(b+at+i));
+        const k=s.match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)$/); return k?new Date(+k[1],k[2]-1,+k[3],+k[4],+k[5],+k[6]):null;
+      }
+      o+=2+len; }
+  }catch(e){} return null;
+}
+async function obsShrink(file){
+  const url=URL.createObjectURL(file);
+  try{
+    const im=await new Promise((ok,no)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=no; i.src=url; });
+    const jpg=(max,q)=>new Promise((ok,no)=>{ const k=Math.min(1,max/Math.max(im.naturalWidth,im.naturalHeight)), c=document.createElement('canvas'); c.width=Math.round(im.naturalWidth*k); c.height=Math.round(im.naturalHeight*k); c.getContext('2d').drawImage(im,0,0,c.width,c.height); c.toBlob(b=>{ c.width=c.height=0; b?ok(b):no(new Error('jpeg')); },'image/jpeg',q); });
+    return { blob:await jpg(2560,.88), thumb:await jpg(360,.7) };
+  } finally { URL.revokeObjectURL(url); }
+}
+// Champs fichier hors de <main> : un rafraîchissement pendant la prise de vue ne les détruit pas
+const obsFile = {};
+for(const kind of ['camera','gallery']){
+  const i=document.createElement('input'); i.type='file'; i.accept='image/*'; i.hidden=true; if(kind==='camera') i.capture='environment'; else i.multiple=true;
+  i.addEventListener('change', async ()=>{
+    const files=[...i.files], F=obsFile.form; i.value=''; if(!files.length||!F) return;
+    obsRead(); OBS.prep=true; OBS.msg=''; render();
+    for(const file of files){
+      if((F.photos||[]).length>=18){ OBS.msg=t('18 photos maximum par observation.'); break; }
+      try{
+        let at=null, src='camera';
+        if(kind==='camera') at=new Date(); else { at=await exifDate(file); src='exif'; if(!at){ at=new Date(file.lastModified||Date.now()); src='file'; } }
+        if(at>Date.now()) at=new Date();
+        if(Date.now()-at>59*864e5){ OBS.msg=t('Photo trop ancienne (60 jours maximum).'); continue; }
+        const s=await obsShrink(file); (F.photos=F.photos||[]).push({...s, url:URL.createObjectURL(s.thumb), at:at.toISOString(), src, shelf:obsFile.shelf, position:obsFile.position});
+      }catch(e){ OBS.msg=t('Photo illisible.'); }
+    }
+    obsRead(); OBS.prep=false; render();
+  });
+  document.body.appendChild(i); obsFile[kind]=i;
+}
+const obsPending = () => (OBS.form.photos||[]).length || Object.keys(OBS.drafts).length;
+window.addEventListener('beforeunload', e=>{ if(obsPending()) e.preventDefault(); });
+async function obsSendPhotos(F){
+  const n=F.photos.length; let i=0;
+  while(F.photos.length){
+    OBS.prog=`${t('Envoi des photos')} ${++i}/${n}`; const b=document.querySelector('#obsForm .go'); if(b) b.textContent=OBS.prog;
+    const p=F.photos[0], d=new FormData();
+    d.append('obs_id',F.obsId); d.append('taken_at',p.at); d.append('time_source',p.src); d.append('shelf',p.shelf); d.append('position',p.position);
+    d.append('photo',p.blob,'photo.jpg'); d.append('thumb',p.thumb,'thumb.jpg');
+    const r=await fetch(`${PHOTO_API}?k=${encodeURIComponent(KEY)}`,{method:'POST',body:d}); const a=await r.json().catch(()=>({}));
+    if(!r.ok||!a.ok) throw new Error(a.error||r.status);
+    URL.revokeObjectURL(p.url); F.photos.shift();
+  }
 }
 function obsRead(){
   const F=OBS.form; const st=$('#obsST'); if(st) F.surface_temp=st.value.replace(',','.');
@@ -1087,24 +1177,30 @@ function bindObs(){
   const ob=$('#obsOpen'); if(ob) ob.addEventListener('click', ()=>{ state.mode='terrain'; OBS.msg=''; window.scrollTo(0,0); render(); loadObs(state.room,true); });
   const form=$('#obsForm'); if(!form) return;
   form.querySelectorAll('.obsseg').forEach(sg=>sg.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; obsRead(); const k=sg.dataset.f; OBS.form[k]=OBS.form[k]===b.dataset.v?null:b.dataset.v; OBS.msg=''; render(); }));
+  form.querySelectorAll('[data-cam]').forEach(b=>b.addEventListener('click', ()=>{ obsRead(); obsFile.form=OBS.form; obsFile.shelf=OBS.form.shelf; obsFile.position=OBS.form.position; obsFile[b.dataset.cam].click(); }));
+  form.querySelectorAll('[data-phdel]').forEach(b=>b.addEventListener('click', ()=>{ obsRead(); const [p]=OBS.form.photos.splice(+b.dataset.phdel,1); if(p) URL.revokeObjectURL(p.url); if(OBS.form.obsId&&!OBS.form.photos.length) OBS.form={room:OBS.form.room, author:OBS.form.author}; render(); }));
   const st=$('#obsST'); if(st) st.addEventListener('input', ()=>{ obsRead(); const r=statusOf(state.room); const wb=wetBulb(r['Air °C'],r['HR %']); const v=obsVerdict(OBS.form.surface_temp===''?null:+OBS.form.surface_temp, wb); const hd=$('#obsHint'); if(hd){ hd.className='obshint '+(v?v.c:''); hd.textContent=v?`${fmt.n(+OBS.form.surface_temp-wb,1)} °C ${t('au-dessus de la T° humide')} → ${v.s}`:t('Repère : proche de la T° humide = ça évapore ; 2 °C au-dessus ou plus = la chaleur du compost traverse.'); } });
   form.addEventListener('submit', async e=>{
-    e.preventDefault(); obsRead(); const F=OBS.form;
-    const has = F.surface_temp || F.touch || F.casing || F.pinset || F.evenness || (F.note&&F.note.trim());
+    e.preventDefault(); if(OBS.prep||OBS.sending) return; obsRead(); const F=OBS.form;
+    const has = F.surface_temp || F.touch || F.casing || F.pinset || F.evenness || (F.note&&F.note.trim()) || (F.photos&&F.photos.length);
     if(!has){ OBS.msg=t('Remplissez au moins un champ.'); render(); return; }
     if(F.surface_temp && (isNaN(+F.surface_temp) || +F.surface_temp<5 || +F.surface_temp>45)){ OBS.msg=t('T° de surface entre 5 et 45 °C.'); render(); return; }
     try{ localStorage.setItem('cabane.author', F.author||''); }catch(e){}
-    OBS.sending=true; OBS.msg=''; render();
+    OBS.sending=true; OBS.prog=''; OBS.msg=''; render();
     try{
+      if(!F.obsId){
       const r=await fetch(`${API}?obs=1&k=${encodeURIComponent(KEY)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room:F.room,surface_temp:F.surface_temp||null,touch:F.touch||null,casing:F.casing||null,pinset:F.pinset||null,evenness:F.evenness||null,note:(F.note||'').trim()||null,author:(F.author||'').trim()||null})});
       const b=await r.json().catch(()=>({})); if(!r.ok||!b.ok) throw new Error(b.error||(t('Erreur')+' '+r.status));
-      OBS.form={room:F.room, author:F.author}; OBS.msg=t('Observation enregistrée ✓');
+      F.obsId=b.id; }
+      if(F.photos&&F.photos.length) await obsSendPhotos(F);
+      delete OBS.drafts[F.room]; if(OBS.form===F) OBS.form={room:F.room, author:F.author, shelf:F.shelf, position:F.position}; OBS.msg=t('Observation enregistrée ✓');
       delete OBS.byRoom[F.room];
-    }catch(err){ OBS.msg=t('Erreur')+' : '+(err.message||err); }
+    }catch(err){ OBS.msg=F.obsId?`${t('Observation enregistrée, mais photos non envoyées. Appuyez sur Renvoyer les photos.')} (${err.message||err})`:t('Erreur')+' : '+(err.message||err); }
     OBS.sending=false; render();
   });
   document.querySelectorAll('[data-obsdel]').forEach(b=>b.addEventListener('click', async ()=>{
     if(!confirm(t('Supprimer cette observation ?'))) return;
+    if(obsHasPhotos(state.room)) try{ await fetch(`${PHOTO_API}?clean=${b.dataset.obsdel}&k=${encodeURIComponent(KEY)}`,{method:'POST'}); }catch(e){}
     try{ const r=await fetch(`${API}?obsdel=1&k=${encodeURIComponent(KEY)}&id=${b.dataset.obsdel}`,{cache:'no-store'}); if(!r.ok) throw 0; }catch(e){}
     delete OBS.byRoom[state.room]; render();
   }));
