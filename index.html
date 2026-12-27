@@ -321,7 +321,7 @@ Object.assign(EN,{'Photos du gobetage':'Casing photos','Étagère':'Shelf','Posi
  'Retirer la photo':'Remove photo','Préparation de la photo…':'Preparing photo…','Photo illisible.':'Unreadable photo.','18 photos maximum par observation.':'18 photos maximum per observation.','Photo trop ancienne (60 jours maximum).':'Photo too old (60 days maximum).',
  'Envoi des photos':'Sending photos','Observation enregistrée, mais photos non envoyées. Appuyez sur Renvoyer les photos.':'Observation saved, but photos not sent. Tap Resend photos.','Renvoyer les photos':'Resend photos',
  'Ouvrir la photo':'Open photo'});
-Object.assign(EN,{'Suggestion':'Suggestion','Analyse de la salle en cours…':'Analysing the room…','Actualiser la suggestion':'Refresh','Réessayer':'Try again',
+Object.assign(EN,{'Suggestion':'Suggestion','Nouveau depuis cette suggestion':'New since this suggestion','Analyse de la salle en cours…':'Analysing the room…','Actualiser la suggestion':'Refresh','Réessayer':'Try again',
  'Cela peut prendre jusqu’à une minute. Les données restent visibles ci-dessous.':'This can take up to a minute. The data stays visible below.',
  'À valider par le chef de culture. Rien n’est modifié dans Fancom.':'To be approved by the head grower. Nothing is changed in Fancom.',
  'Suggestion indisponible':'Suggestion unavailable','Suivi de la suggestion':'Suggestion follow-up',
@@ -361,7 +361,7 @@ async function load(force){
     const r = await fetch(`${API}?data=1&k=${encodeURIComponent(KEY)}&days=${state.days}`, {cache:'no-store'});
     if(r.status===403||r.status===401){ KEY=''; try{localStorage.removeItem('cabane.key');}catch(e){} state.loading=false; state.loginError=t('Mot de passe incorrect.'); showLogin(); return; }
     if(!r.ok){ const b=await r.json().catch(()=>({})); throw new Error(b.error||(t('Erreur')+' '+r.status)); }
-    state.data = await r.json(); state.error=null; state.lastFetch=Date.now();
+    state.data = await r.json(); sugSeen(); state.error=null; state.lastFetch=Date.now();
   }catch(e){ state.error = e.message || String(e); }
   state.loading=false; render();
 }
@@ -846,7 +846,7 @@ function bindCharts(){
 
 // ---------- suggestion climat (chatbot : livre + cibles_phase) + retours (fancom.suggestions) ----------
 const CHAT_API = API.replace(/mobile$/,'chat');
-const SUG = { by:{}, gen:{}, form:null, timer:null, ttl:6*3600e3, wait:6*3600e3 };
+const SUG = { by:{}, gen:{}, form:null, timer:null, wait:6*3600e3 };
 // Type de culture (fourni par le serveur : salle P d'origine, remplissage, fournisseur selon la date)
 const LOTS = {
   blanc_rapide:{n:'Blanc rapide',p:'P02, P05',pick:[6,13],d:'souche BLANCHE, culture RAPIDE (remplie en général le vendredi, cueille visée à partir du samedi)'},
@@ -883,9 +883,24 @@ const sugSig = r => [LANG,r.Statut,r['Phase Fancom'],r['Évaporation'],r.Alertes
 const sugUsed = x => x.applied==='oui'||x.applied==='partiel';
 const sugDueAt = x => new Date(x.applied_at).getTime()+SUG.wait;
 const sugRows = room => (SUG.by[room]&&SUG.by[room].rows)||[];
-// Suggestion à afficher : même situation, moins de 6 h, ou appliquée et en attente de résultat
-function sugCur(r){ if(!sugOn(r)) return null; const g=sugSig(r);
-  return sugRows(r.Salle).find(x=>x.sig===g && (Date.now()-new Date(x.at)<SUG.ttl || (sugUsed(x)&&!x.result&&Date.now()<sugDueAt(x))))||null; }
+// Une remarque reste « ouverte » tant que le statut, la phase (et la volée) et l'écart principal sont les mêmes ;
+// les écarts secondaires qui vont et viennent ne relancent pas l'analyse.
+function sugParts(sig){ const a=String(sig||'').split('|'), al=a.slice(4).join('|').split(' | ').map(x=>x.trim()).filter(Boolean);
+  return {head:a.slice(0,3).join('|').toLowerCase(), all:[a[3],...al].filter(Boolean), main:[a[3],al[0],...(a[1]==='Agir'?al.filter(x=>/^(Aucune mesure|Vanne de froid|HR |Compost # °C : (le mycélium|au-delà))/.test(x)):[])].filter(Boolean)}; }
+const sugFlush = ph => (String(ph||'').match(/flush\s*(\d+)/i)||[])[1]||'';
+// Dernière fois que ce téléphone a vu la salle sans remarque : une suggestion d'avant est close
+let SUG_OK={}; try{ SUG_OK=JSON.parse(localStorage.getItem('cabane.sugok')||'{}')||{}; }catch(e){}
+function sugSeen(){ for(const r of state.data.status) if(r.Statut==='OK'||r.Statut==='Inactif') SUG_OK[r.Salle]=Date.now(); try{ localStorage.setItem('cabane.sugok',JSON.stringify(SUG_OK)); }catch(e){} }
+function sugOpen(x,r){
+  const a=sugParts(x.sig), b=sugParts(sugSig(r)), at=new Date(x.at).getTime(), fill=sugCrop(r.Salle).filled_at;
+  return a.head===b.head && b.main.every(m=>a.all.includes(m)) && sugFlush(x.phase)===sugFlush(r['Phase Fancom'])
+    && !(fill&&at<new Date(fill).getTime()) && at>(SUG_OK[r.Salle]||0)-6e5;   // 10 min : sugg_add renvoie la ligne existante
+}
+// Suggestion à afficher : la dernière enregistrée tant que la remarque reste ouverte, ou appliquée et en attente de résultat
+function sugCur(r){ if(!sugOn(r)) return null; const g=sugSig(r), rows=sugRows(r.Salle), last=rows.find(x=>String(x.sig||'').startsWith(LANG+'|'));
+  return (last&&sugOpen(last,r)?last:null)||rows.find(x=>x.sig===g&&sugUsed(x)&&!x.result&&Date.now()<sugDueAt(x))||null; }
+// Écarts apparus depuis la suggestion affichée
+function sugNew(x,r){ const a=sugParts(x.sig).all; return [r['Évaporation'],...String(r.Alertes||'').split(' | ')].filter(v=>v&&!a.includes(v.trim().replace(/\d+(?:[.,]\d+)?/g,'#'))); }
 // Résultat à demander, même si la salle est repassée OK
 const sugDue = r => sugRows(r.Salle).find(x=>sugUsed(x)&&!x.result&&Date.now()>=sugDueAt(x))||null;
 const SUG_V=[['compost','Compost',1,'°'],['air','Air',1,'°'],['rh','HR',0,'%'],['co2','CO₂',0,''],['deficit','Déficit',2,'']];
@@ -956,9 +971,10 @@ function sugCard(r){
   if(due&&due!==cur) h+=`<div class="card sug ok"><h3>${t('Suivi de la suggestion')}</h3><div class="small muted" style="margin-top:2px">${esc(fmt.dt(due.at))} · ${esc(due.phase||'')}</div><div class="sugb">${sugMd(due.text)}</div>${sugFeedback(due)}${sugOn(r)?'':hist}</div>`;
   if(!sugOn(r)) return h;
   let b, btn=''; const err=(G&&G.err)||(S&&S.err);
-  if(G&&G.loading||(!cur&&!err)) b=`<div class="sugb"><span class="spin" style="vertical-align:-3px"></span> ${t('Analyse de la salle en cours…')}</div><div class="sugf">${t('Cela peut prendre jusqu’à une minute. Les données restent visibles ci-dessous.')}</div>`;
+  if(!S&&!(G&&G.loading)) b=`<div class="sugb"><span class="spin" style="vertical-align:-3px"></span> ${t('Chargement…')}</div>`;
+  else if(G&&G.loading||(!cur&&!err)) b=`<div class="sugb"><span class="spin" style="vertical-align:-3px"></span> ${t('Analyse de la salle en cours…')}</div><div class="sugf">${t('Cela peut prendre jusqu’à une minute. Les données restent visibles ci-dessous.')}</div>`;
   else if(err&&!cur){ b=`<div class="sugb">${t('Suggestion indisponible')} : ${esc(err)}</div>`; btn=t('Réessayer'); }
-  else { b=`${err?`<div class="sugf stale">${esc(err)}</div>`:''}<div class="sugb">${sugMd(cur.text)}</div><div class="sugf">${esc(fmt.dt(cur.at))} · ${t('À valider par le chef de culture. Rien n’est modifié dans Fancom.')}</div>${cur.id?sugFeedback(cur):`<div class="sugq st stale">${t('Suggestion non enregistrée : le retour n’est pas possible.')}</div>`}`; btn=t('Actualiser la suggestion'); }
+  else { b=`${err?`<div class="sugf stale">${esc(err)}</div>`:''}<div class="sugb">${sugMd(cur.text)}</div>${sugNew(cur,r).length?`<div class="sugf stale">${t('Nouveau depuis cette suggestion')} : ${esc(sugNew(cur,r).join(' · '))}</div>`:''}<div class="sugf">${esc(fmt.dt(cur.at))} · ${t('À valider par le chef de culture. Rien n’est modifié dans Fancom.')}</div>${cur.id?sugFeedback(cur):`<div class="sugq st stale">${t('Suggestion non enregistrée : le retour n’est pas possible.')}</div>`}`; btn=t('Actualiser la suggestion'); }
   return h+`<div class="card sug ${statusKey(r.Statut)}"><div class="row"><h3 class="grow">${t('Suggestion')}</h3>${btn?`<button class="sugre" id="sugRe">${btn}</button>`:''}</div>${sugCropLine(r)}${b}${hist}</div>`;
 }
 function sugPaint(room){ const el=$('#sugBox'); if(!el||state.room!==room) return; el.innerHTML=sugCard(statusOf(room)); sugBindBtn(); }
@@ -1012,7 +1028,7 @@ function bindSug(){
     if(!here()) return; const had=!!sugCrop(room).recipe; await sugFetch(room); if(!here()) return;
     if(!had&&sugCrop(room).recipe){ render(); clearTimeout(SUG.timer); }
     if(!(document.activeElement&&document.activeElement.closest('#sugBox'))) sugPaint(room);
-    const r=statusOf(room), G=SUG.gen[room]; if(!SUG.by[room].err&&!(G&&G.err)) sugGen(r); },700);
+    const r=statusOf(room), G=SUG.gen[room]; if(!SUG.by[room].err&&!(G&&G.err)&&!sugCur(r)) SUG.timer=setTimeout(()=>{ if(here()) sugGen(statusOf(room)); },700); },80);
 }
 
 // ---------- observations terrain ----------
