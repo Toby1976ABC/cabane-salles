@@ -246,6 +246,21 @@ table.w tr{cursor:pointer}
 .sug .old{padding:8px 0;border-top:1px solid var(--grid)}.sug .old:first-of-type{border-top:0}
 .sugre{color:var(--brown);font-weight:600;font-size:13px;padding:8px 0 8px 10px;white-space:nowrap}
 .obsdel{width:30px;height:30px;border-radius:8px;color:var(--muted);font-size:14px}
+.qh{font-size:15px;font-weight:600}
+.qcase{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;width:100%;text-align:left;align-items:center}
+.qcase img{width:76px;height:76px;object-fit:cover;border-radius:10px;background:var(--wash);display:block}
+.qst{font-size:13px;font-weight:600}.qst.bad{color:var(--crit)}.qst.wait{color:var(--brown)}.qst.good{color:#0a6d0a}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .qst.good{color:#5fcf5f}}
+.qseg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.qseg.q4{grid-template-columns:repeat(2,minmax(0,1fr))}
+.qseg button{min-height:44px;border-radius:10px;background:var(--wash);color:var(--ink2);font-size:14px;padding:6px 4px}
+.qseg button.on{background:var(--brown);color:#fff;font-weight:600}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .qseg button.on,:root:not([data-theme="light"]) .obsform button.go,:root:not([data-theme="light"]) .obsplus{color:#1b1613}}
+.qph{display:block;width:100%;max-height:340px;object-fit:cover;border-radius:12px;margin-top:8px}
+.qba{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;font-size:12px;color:var(--ink2)}.qba img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block;margin-bottom:3px}
+.qbox{border-top:1px solid var(--grid);margin-top:12px;padding-top:10px;font-size:14px;line-height:1.45}.qbox p{margin:0 0 6px}
+.qlink{color:var(--brown);font-weight:600;min-height:44px;padding:8px 0;font-size:14px;display:block}
+.qflag{grid-column:1/-1;font-size:13px;font-weight:600;color:var(--brown)}
+.qst.good{white-space:normal}.obsform button.go[disabled]{opacity:.45}
 </style>
 </head>
 <body>
@@ -361,7 +376,7 @@ async function load(force){
     const r = await fetch(`${API}?data=1&k=${encodeURIComponent(KEY)}&days=${state.days}`, {cache:'no-store'});
     if(r.status===403||r.status===401){ KEY=''; try{localStorage.removeItem('cabane.key');}catch(e){} state.loading=false; state.loginError=t('Mot de passe incorrect.'); showLogin(); return; }
     if(!r.ok){ const b=await r.json().catch(()=>({})); throw new Error(b.error||(t('Erreur')+' '+r.status)); }
-    state.data = await r.json(); sugSeen(); state.error=null; state.lastFetch=Date.now();
+    state.data = await r.json(); loadQual(); sugSeen(); state.error=null; state.lastFetch=Date.now();
   }catch(e){ state.error = e.message || String(e); }
   state.loading=false; render();
 }
@@ -574,7 +589,7 @@ function render(){
   else sub.textContent = '';
   if(!d){ main.innerHTML = state.error ? `<div class="err">${esc(state.error)}</div>` : `<div class="empty">${t('Chargement…')}</div>`; return; }
   let html = state.error ? `<div class="err">${esc(state.error)}</div>` : '';
-  if(state.room) { $('#title').firstChild.textContent = `${t(state.mode==='arrosage'?'Arrosage':state.mode==='terrain'?'Terrain':'Climat')} ${state.room}`; html += viewRoom(state.room); }
+  if(state.room) { $('#title').firstChild.textContent = `${t(state.mode==='arrosage'?'Arrosage':state.mode==='terrain'?'Terrain':state.mode==='qualite'&&qIs(state.room)?'Qualité':'Climat')} ${state.room}`; html += viewRoom(state.room); }
   else if(state.view==='volees'&&VD.cur){ $('#title').firstChild.textContent = VD.cur.room+' · '+(LANG==='en'?'Flush ':'Volée ')+VD.cur.v; html += viewVD(); }
   else { $('#title').firstChild.textContent = t({salles:'Salles',statut:'Statut',alertes:'Alertes',arrosage:'Arrosage',volees:'Volées'}[state.view]); html += {salles:viewSalles,statut:viewStatut,alertes:viewAlertes,arrosage:viewArrosage,volees:viewVolees}[state.view](); }
   main.innerHTML = html;
@@ -626,7 +641,7 @@ function roomCard(r){
         <span>CO₂ <b class="${co2Off?'off':''}">${fmt.n(r['CO₂ ppm'])}</b>${r['Consigne CO₂']>0?`<span class="muted">/${fmt.n(r['Consigne CO₂'])}</span>`:''}</span>
         <span>Compost <b class="${compOff?'off':''}">${fmt.n(r['Compost °C'],1)}°</b></span>
       </span>
-      ${r.Alertes||r['Évaporation']?`<span class="diag">${esc([r['Évaporation'],...String(r.Alertes||'').split(' | ')].filter(Boolean).join(' · '))}</span>`:''}
+      ${r.Alertes||r['Évaporation']?`<span class="diag">${esc([r['Évaporation'],...String(r.Alertes||'').split(' | ')].filter(Boolean).join(' · '))}</span>`:''}${qualFlag(r.Salle)}
     </button>`;
   return h;
 }
@@ -676,11 +691,12 @@ function viewRoom(room){
   const active=r.Statut!=='Inactif';
   if(state.mode==='arrosage') return h+viewRoomWater(r,s,w);
   if(state.mode==='terrain') return h+viewObs(r);
+  if(state.mode==='qualite'&&qIs(room)) return h+viewQual(r);
   h += `<div id="sugBox">${sugCard(r)}</div>`;
   h += `<div class="card"><div class="row"><div class="grow"><div style="font-size:15px;font-weight:600">${phaseLine(r)}</div>
       ${r.Alertes||r['Évaporation']?`<div class="small ink2" style="margin-top:4px">${esc([r['Évaporation'],...String(r.Alertes||'').split(' | ')].filter(Boolean).join(' · '))}</div>`:''}</div>
       <span class="chip s-${statusKey(r.Statut)}"><i></i>${esc(t(r.Statut))}</span></div></div>`;
-  h += obsCard(room);
+  h += qualCard(room)+obsCard(room);
   // rings
   const band=(r['Bande HR']||'').match(/^(\d+)[–-](\d+)$/);
   const rings=[
@@ -1223,16 +1239,135 @@ function bindObs(){
 }
 
 // ---------- events ----------
+// ---------- Qualité récolte (salles H) : cas et photos dans Supabase, fonction « qualite » ----------
+Object.assign(EN,{'Qualité récolte':'Harvest quality','Qualité':'Quality','Signaler un problème':'Report a problem','Que voyez-vous ?':'What do you see?','Scaling':'Scaling','Jaunes':'Yellow','Collants':'Sticky','Rouges':'Red','Marques d’eau':'Water marks','Autre':'Other','Gravité':'How bad?','Léger':'Light','Moyen':'Medium','Fort':'Severe','Photo':'Photo','Commentaire':'Comment','Commentaire : expliquez le problème (obligatoire)':'Comment: explain the problem (required)','Envoyer au chef de culture':'Send to chef de culture','Choisissez un problème et ajoutez une photo.':'Choose a problem and add a photo.','Pour « Autre », expliquez le problème dans le commentaire.':'For “Other”, explain the problem in the comment.','Aucun cas dans cette salle':'No case in this room','Conseil attendu':'Waiting for advice','Contrôle 24 h à venir':'24 h check pending','Contrôle 24 h à faire':'24 h check due','Résolu':'Solved','Mieux':'Better','Pareil':'Same','Pire':'Worse','Solution proposée':'Suggested solution','Pas de règle pour ce problème. Le chef de culture répond à partir de la photo et du commentaire.':'No rule for this problem. The chef de culture answers from the photo and comment.','À valider par le chef de culture. Rien n’est modifié dans Fancom.':'To be approved by the chef de culture. Nothing changes in Fancom.','Conseil du chef de culture':'Advice from the chef de culture','Cause probable':'Likely cause','Action à faire':'Change to make','Résultat attendu dans 24 h':'Expected in 24 h','Envoyer le conseil':'Send advice','Ne rien changer (cas témoin)':'Change nothing (comparison case)','Ne rien changer. Cas témoin.':'Change nothing. Comparison case.','Écrivez l’action à faire.':'Write the change to make.','Photo de contrôle prévue':'Check photo due','Contrôle 24 h : même endroit, nouveaux champignons':'24 h check: same spot, new mushrooms','Ajoutez la photo, puis choisissez le résultat.':'Add the photo, then choose the result.','Avant':'Before','Après':'After','Demander un nouveau conseil':'Ask for new advice','Attendu':'Expected','Supprimer ce cas':'Delete this case','Appuyez encore pour supprimer':'Tap again to delete','Cas similaire':'Similar case','Climat au moment du signalement':'Climate when reported','Proposition validée':'Suggestion approved','Proposition corrigée':'Suggestion corrected','cas':'cases','à suivre':'to follow up','Fermer':'Close','Air trop desséchant pour les chapeaux.':'Air is drying the caps too fast.','HR normale : air d’entrée froid ou instable plus probable.':'RH looks normal: cold or unsteady inlet air is more likely.','Évaporation trop faible : les chapeaux restent humides.':'Evaporation too low: caps stay damp.','Tache bactérienne possible : champignons restés mouillés trop longtemps.':'Possible bacterial blotch: mushrooms stayed wet too long.','HR un peu trop haute, ou T° d’air baissée sans baisser l’HR.':'RH slightly too high, or air temperature lowered without lowering RH.','Pas de nouveaux défauts sur les champignons poussés depuis.':'No new defects on mushrooms grown since.','Dernier':'Latest','Cas envoyé au chef de culture ✓':'Case sent to the chef de culture ✓','Conseil enregistré ✓':'Advice saved ✓','Contrôle enregistré ✓':'Check saved ✓','Envoi…':'Sending…','Non enregistré. Vérifiez le réseau et réessayez.':'Not saved. Check the network and try again.','Cas qualité indisponibles':'Quality cases unavailable','conseil déjà enregistré':'advice already saved','contrôle déjà enregistré':'check already saved','cas introuvable':'case not found','date de photo hors plage':'photo date out of range','photo prise moins de 20 h après le conseil':'photo taken less than 20 h after the advice','suppression impossible après 24 h':'cannot delete after 24 h'});
+const Q_D=[['scaling','Scaling'],['jaune','Jaunes'],['collant','Collants'],['rouge','Rouges'],['eau','Marques d’eau'],['autre','Autre']];
+const Q_S=[['1','Léger'],['2','Moyen'],['3','Fort']], Q_R=[['resolu','Résolu'],['mieux','Mieux'],['pareil','Pareil'],['pire','Pire']], Q_DAY=864e5;
+const Q_CHK=20*36e5; // contrôle possible dès 20 h après le conseil, rappel à 24 h
+const Q_API=API.replace(/mobile$/,'qualite');
+const Q={rows:[],form:{},open:null,msg:'',prep:false,busy:false,del:null,job:null,d:{},ci:{},err:'',loading:false};
+const qUuid=()=>crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(+c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>+c/4).toString(16));
+const qClimOf=c=>c?{phase:c.phase,air:c.air,hr:c.rh,band:c.rh_min!=null&&c.rh_max!=null?`${Math.round(c.rh_min)}–${Math.round(c.rh_max)}`:null,co2:c.co2,compost:c.compost,deficit:c.deficit}:{};
+function qRow(x,u){ const th=p=>u[p.replace(/\.jpg$/,'.thumb.jpg')]||u[p]||'';
+  return {id:x.id,parent:x.parent,room:x.room,k:x.k,sev:String(x.sev),shelf:x.shelf,position:x.position,note:x.note,author:x.author,at:+new Date(x.at),img:u[x.path]||'',th:th(x.path),c:qClimOf(x.c),del:x.can_delete,
+    adv:x.adv&&{...x.adv,cause:x.adv.cause||'',exp:x.adv.exp||'',at:+new Date(x.adv.at)},res:x.res&&{...x.res,at:+new Date(x.res.at),img:u[x.res.path]||'',th:th(x.res.path)}}; }
+async function loadQual(){
+  if(Q.loading||!KEY) return; Q.loading=true;
+  try{ const r=await fetch(`${Q_API}?k=${encodeURIComponent(KEY)}`,{cache:'no-store'}); if(!r.ok) throw 0; const b=await r.json(); Q.rows=b.cases.map(x=>qRow(x,b.urls||{})); Q.err=''; }
+  catch(e){ Q.err='Cas qualité indisponibles'; }
+  Q.loading=false; const f=document.activeElement; if(!(f&&main.contains(f)&&/^(INPUT|TEXTAREA)$/.test(f.tagName))) render();
+}
+async function qPost(body){ const js=!(body instanceof FormData);
+  let r; try{ r=await fetch(`${Q_API}?k=${encodeURIComponent(KEY)}`,{method:'POST',...(js?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{body})}); }catch(e){ throw new Error(t('Non enregistré. Vérifiez le réseau et réessayez.')); }
+  const a=await r.json().catch(()=>({})); if(!r.ok||!a.ok) throw new Error(t(a.error||'Non enregistré. Vérifiez le réseau et réessayez.')); return a; }
+const qIs=room=>/^H\d/.test(room);
+const qRows=room=>Q.rows.filter(x=>x.room===room).sort((a,b)=>b.at-a.at);
+const qState=x=>x.res?'fin':!x.adv?'conseil':Date.now()>=x.adv.at+Q_CHK?'controle':'attente';
+const qStat=x=>({conseil:['bad','Conseil attendu'],attente:['wait','Contrôle 24 h à venir'],controle:['bad','Contrôle 24 h à faire'],fin:[/resolu|mieux/.test(x.res&&x.res.v)?'good':'bad',(Q_R.find(a=>a[0]===(x.res&&x.res.v))||[,''])[1]]})[qState(x)];
+const qSnap=r=>({phase:r['Phase Fancom'],air:r['Air °C'],hr:r['HR %'],band:r['Bande HR'],co2:r['CO₂ ppm'],compost:r['Compost °C'],deficit:r['Déficit g/kg (3 h)']});
+// Règles de départ (Mushroom Signals) ; pas de 2 points et seuil 2,2 g/kg = valeurs de test à valider
+function qSuggest(k,c){
+  const b=String(c.band||'').match(/^(\d+)[–-](\d+)$/), en=LANG==='en';
+  const mv=d=>b?`${b[1]}–${b[2]} % → ${+b[1]+d}–${+b[2]+d} %`:`${d>0?'+':'−'}2 points`, lo=en?'Lower the RH band':'Baisser la bande HR', ex=t('Pas de nouveaux défauts sur les champignons poussés depuis.');
+  if(k==='scaling') return c.deficit>=2.2?{cause:t('Air trop desséchant pour les chapeaux.'),act:en?`Raise the RH band: ${mv(2)}. Check that inlet air is 11–12 °C and steady within 1 °C.`:`Monter la bande HR : ${mv(2)}. Vérifier que l’air d’entrée est à 11–12 °C et stable à 1 °C près.`,exp:ex}
+    :{cause:t('HR normale : air d’entrée froid ou instable plus probable.'),act:en?'Check inlet air first: 11–12 °C, steady within 1 °C. If colder, reduce the fresh air opening. Leave RH unchanged.':'Vérifier d’abord l’air d’entrée : 11–12 °C, stable à 1 °C près. S’il est plus froid, réduire l’ouverture d’air neuf. Ne pas toucher à l’HR.',exp:ex};
+  if(k==='collant') return {cause:t('Évaporation trop faible : les chapeaux restent humides.'),act:en?`${lo}: ${mv(-2)}. Check that the floor dries completely.`:`${lo} : ${mv(-2)}. Vérifier que le sol sèche complètement.`,exp:ex};
+  if(k==='jaune') return {cause:t('Tache bactérienne possible : champignons restés mouillés trop longtemps.'),act:en?`No watering for 24 h. ${lo}: ${mv(-2)}. Look for condensation in the duct. Keep marked mushrooms out of punnets.`:`Pas d’arrosage pendant 24 h. ${lo} : ${mv(-2)}. Chercher de la condensation dans la gaine. Écarter les champignons tachés des barquettes.`,exp:ex};
+  if(k==='eau') return {cause:t('HR un peu trop haute, ou T° d’air baissée sans baisser l’HR.'),act:en?`${lo}: ${mv(-2)}. Hold air temperature steady.`:`${lo} : ${mv(-2)}. Garder la T° d’air stable.`,exp:ex};
+  return null;
+}
+const qSeg=(f,list,cur,cls)=>`<div class="qseg ${cls||''}" data-qf="${f}">${list.map(([v,l])=>`<button type="button" data-v="${v}" aria-pressed="${cur===v}" class="${cur===v?'on':''}">${esc(t(l))}</button>`).join('')}</div>`;
+const qCam=(job,dis)=>`<div class="obscam"><button type="button" data-qcam="camera|${job}" ${dis?'disabled':''}>${Q.prep?t('Préparation de la photo…'):t('Prendre une photo')}</button><button type="button" style="flex:.6" data-qcam="gallery|${job}" ${dis?'disabled':''}>${t('Galerie')}</button></div>`;
+const qSugHtml=(k,c,room,id)=>{ const s=qSuggest(k,c), sim=Q.rows.filter(x=>x.k===k&&x.id!==id&&x.res&&x.adv).slice(-3);
+  return `<div class="qbox"><div class="qh">${t('Solution proposée')}</div>${s?`<p>${esc(s.cause)}</p><p><b>${esc(s.act)}</b></p>`:`<p>${t('Pas de règle pour ce problème. Le chef de culture répond à partir de la photo et du commentaire.')}</p>`}${sim.map(x=>`<p>${t('Cas similaire')} : ${x.room}, ${esc(t(x.adv.act))} → <b>${t(qStat(x)[1])}</b></p>`).join('')}<div class="small muted">${t('À valider par le chef de culture. Rien n’est modifié dans Fancom.')}</div></div>`; };
+const qErr=()=>{ const F=Q.form; return !F.k||!F.img?t('Choisissez un problème et ajoutez une photo.'):F.k==='autre'&&!(F.note||'').trim()?t('Pour « Autre », expliquez le problème dans le commentaire.'):''; };
+function qualCard(room){
+  if(!qIs(room)) return ''; const rows=qRows(room), n=rows.filter(x=>qState(x)!=='fin').length, l=rows[0];
+  return `<button class="card obsbtn" id="qOpen"><div class="row"><div class="grow" style="text-align:left"><div class="qh">${t('Qualité récolte')}${Q.err?'':rows.length?` <span class="muted" style="font-weight:400">(${rows.length})</span>`:''}</div><div class="small ${l?'ink2':'muted'}" style="margin-top:3px">${l?`${t('Dernier')} : ${esc(t(obsLblQ(l.k)))} · ${esc(fmt.dt(l.at))}${n?` · <b>${n} ${t('à suivre')}</b>`:''}`:t(Q.err||'Aucun cas dans cette salle')}</div></div><span class="obsplus">+</span></div></button>`;
+}
+const obsLblQ=k=>(Q_D.find(x=>x[0]===k)||['',k])[1];
+function qualFlag(room){ if(!qIs(room)) return ''; const n=qRows(room).filter(x=>qState(x)!=='fin').length; return n?`<span class="qflag">${t('Qualité')} : ${n} ${t('cas')} ${t('à suivre')}</span>`:''; }
+function viewQual(r){
+  const room=r.Salle; if(Q.form.room!==room){ Q.form={room,sev:'2',author:sugWho()}; Q.msg=''; }
+  const F=Q.form, c=qSnap(r), er=qErr(); 
+  let h=(Q.err?`<div class="err">${t(Q.err)}</div>`:'')+`<div class="card"><div class="qh">${phaseLine(r)}</div><div class="small ink2" style="margin-top:4px">${qClim(c)}</div></div>`;
+  h+=`<form class="card obsform" id="qForm" autocomplete="off"><div class="qh">${t('Signaler un problème')}</div>
+    <label>${t('Que voyez-vous ?')}</label>${qSeg('k',Q_D,F.k)}
+    <label>${t('Gravité')}</label>${qSeg('sev',Q_S,F.sev)}
+    <label>${t('Étagère')}</label>${segObs('shelf',OBS_SHELF,F.shelf).replace('data-f','data-qf')}
+    <label>${t('Position')}</label>${segObs('position',OBS_POS,F.position).replace('data-f','data-qf')}
+    <label>${t('Photo')}</label>${F.img?`<img class="qph" src="${F.img}" alt=""><div class="small muted" style="margin-top:4px">${room} · ${esc(fmt.dt(F.at))}</div>`:''}${qCam('new',Q.prep)}
+    <label for="qNote">${t(F.k==='autre'?'Commentaire : expliquez le problème (obligatoire)':'Commentaire')}</label><textarea id="qNote" data-qi="note" rows="3" maxlength="500">${esc(F.note||'')}</textarea>
+    <label for="qWho">${t('Qui')}</label><input id="qWho" data-qi="author" type="text" maxlength="40" value="${esc(F.author||'')}" placeholder="${t('Prénom')}">
+    ${F.k?qSugHtml(F.k,c,room):''}${Q.msg?`<div class="obsmsg" role="status">${esc(Q.msg)}</div>`:''}
+    <button class="go" type="submit" ${er||Q.prep||Q.busy?'disabled':''}>${t(Q.busy?'Envoi…':'Envoyer au chef de culture')}</button><p class="help" id="qNeed" style="margin:8px 0 0">${esc(er)}</p></form>`;
+  const rows=qRows(room); h+=`<div class="sec">${t('Historique')} (${rows.length})</div>`;
+  return h+(rows.length?rows.map(qCase).join(''):`<div class="empty">${t('Aucun cas dans cette salle')}</div>`);
+}
+const qClim=c=>[c.phase&&esc(c.phase),`${t('Air')} ${fmt.n(c.air,1)} °C`,`${t('HR')} ${fmt.n(c.hr)} %${c.band?` (${esc(c.band)})`:''}`,`Compost ${fmt.n(c.compost,1)} °C`,`CO₂ ${fmt.n(c.co2)}`,`${t('Déficit')} ${fmt.n(c.deficit,2)}`].filter(Boolean).join(' · ');
+function qCase(x){
+  const s=qStat(x), st=qState(x), open=Q.open===x.id, sev=(Q_S.find(a=>a[0]===x.sev)||[,''])[1];
+  let h=`<div class="card" id="q${x.id}"><button type="button" class="qcase" data-qopen="${x.id}" aria-expanded="${open}"><img src="${esc(x.th)}" loading="lazy" alt=""><span><b>${esc(t(obsLblQ(x.k)))}</b> · ${t(sev)}<br><span class="small ink2">${esc(fmt.dt(x.at))}${x.author?' · '+esc(x.author):''}${x.shelf||x.position?' · '+esc(obsWhere(x.shelf,x.position)):''}</span><br><span class="qst ${s[0]}">${t(s[1])}</span></span></button>`;
+  if(!open) return h+'</div>';
+  h+=x.res?`<div class="qba"><div><img src="${esc(x.img)}" alt="">${t('Avant')} · ${esc(fmt.dt(x.at))}</div><div><img src="${esc(x.res.img)}" alt="">${t('Après')} · ${esc(fmt.dt(x.res.at))}</div></div>`:`<img class="qph" src="${esc(x.img)}" alt="">`;
+  if(x.note) h+=`<p style="margin:8px 0 0">${esc(x.note)}</p>`;
+  h+=`<div class="small ink2" style="margin-top:6px">${t('Climat au moment du signalement')} : ${qClim(x.c)}</div>`;
+  if(x.adv) h+=`<div class="qbox"><div class="qh">${t('Conseil du chef de culture')}</div>${x.adv.cause?`<p>${esc(x.adv.cause)}</p>`:''}<p><b>${esc(t(x.adv.act))}</b></p>${x.adv.exp?`<p>${t('Attendu')} : ${esc(x.adv.exp)}</p>`:''}<div class="small muted">${esc(fmt.dt(x.adv.at))}${x.adv.by?' · '+esc(x.adv.by):''}${x.adv.ok==null?'':' · '+t(x.adv.ok?'Proposition validée':'Proposition corrigée')}</div></div>`;
+  if(st==='conseil'){ const p=qSuggest(x.k,x.c)||{}; const d=Q.d[x.id]=Q.d[x.id]||{cause:p.cause||'',act:p.act||'',exp:p.exp||'',by:sugWho()};
+    h+=qSugHtml(x.k,x.c,x.room,x.id)+`<div class="qbox obsform"><div class="qh">${t('Conseil du chef de culture')}</div>${[['cause','Cause probable',2],['act','Action à faire',4],['exp','Résultat attendu dans 24 h',2]].map(([k,l,n])=>`<label for="qa-${k}">${t(l)}</label><textarea id="qa-${k}" data-qa="${x.id}|${k}" rows="${n}" maxlength="600">${esc(d[k])}</textarea>`).join('')}<label for="qa-by">${t('Qui')}</label><input id="qa-by" type="text" maxlength="40" data-qa="${x.id}|by" value="${esc(d.by)}" placeholder="${t('Prénom')}"><button type="button" class="go" data-qadv="${x.id}" ${Q.busy?'disabled':''}>${t('Envoyer le conseil')}</button><button type="button" class="qlink" data-qnone="${x.id}">${t('Ne rien changer (cas témoin)')}</button><div class="obsmsg" id="qAdvMsg" role="status"></div></div>`; }
+  if(st==='attente') h+=`<div class="qbox">${t('Photo de contrôle prévue')} : <b>${esc(fmt.dt(x.adv.at+Q_DAY))}</b></div>`;
+  if(st==='controle'){ const d=Q.d[x.id]=Q.d[x.id]||{cn:'',by:sugWho()}, ci=Q.ci[x.id]; h+=`<div class="qbox obsform"><div class="qh">${t('Contrôle 24 h : même endroit, nouveaux champignons')}</div>${ci?`<img class="qph" src="${ci.url}" alt="">`:''}${qCam(x.id,Q.prep)}<label for="qcn">${t('Commentaire')}</label><textarea id="qcn" data-qa="${x.id}|cn" rows="2" maxlength="500">${esc(d.cn||'')}</textarea><label for="qc-by">${t('Qui')}</label><input id="qc-by" type="text" maxlength="40" data-qa="${x.id}|by" value="${esc(d.by||'')}" placeholder="${t('Prénom')}"><label>${t('Résultat ?')}</label><div class="qseg q4">${Q_R.map(([v,l])=>`<button type="button" data-qres="${x.id}|${v}" ${ci&&!Q.busy?'':'disabled style="opacity:.45"'}>${t(l)}</button>`).join('')}</div>${ci?'':`<p class="help">${t('Ajoutez la photo, puis choisissez le résultat.')}</p>`}</div>`; }
+  if(st==='fin') h+=`${x.res.note?`<p style="margin:8px 0 0">${t('Après')} : ${esc(x.res.note)}</p>`:''}${x.res.v!=='resolu'&&!Q.rows.some(y=>y.parent===x.id)?`<button type="button" class="qlink" data-qagain="${x.id}">${t('Demander un nouveau conseil')}</button>`:''}`;
+  if(Q.cmsg&&Q.cmsg[0]===x.id) h+=`<div class="obsmsg" role="status">${esc(Q.cmsg[1])}</div>`;
+  return h+(x.del?`<button type="button" class="qlink" style="color:var(--muted)" data-qdel="${x.id}">${t(Q.del===x.id?'Appuyez encore pour supprimer':'Supprimer ce cas')}</button>`:'')+'</div>';
+}
+const qFile={};
+for(const kind of ['camera','gallery']){ const i=document.createElement('input'); i.type='file'; i.accept='image/*'; i.hidden=true; i.id='qFile-'+kind; if(kind==='camera') i.capture='environment';
+  i.addEventListener('change', async ()=>{ const f=i.files[0], job=Q.job, F=Q.form; Q.cmsg=null; i.value=''; if(!f) return; Q.prep=true; Q.msg=''; render();
+    try{ let at=Date.now(); if(kind==='gallery'){ const d=await exifDate(f); at=Math.min(at,+d||f.lastModified||at); }
+      const s=await obsShrink(f), p={...s,url:URL.createObjectURL(s.blob),at,cid:qUuid()};
+      if(job==='new'){ if(F.ph) URL.revokeObjectURL(F.ph.url); F.ph=p; F.img=p.url; F.at=at; } else { if(Q.ci[job]) URL.revokeObjectURL(Q.ci[job].url); Q.ci[job]=p; }
+    }catch(e){ Q.msg=t('Photo illisible.'); if(job!=='new') Q.cmsg=[+job,Q.msg]; }
+    Q.prep=false; render(); });
+  document.body.appendChild(i); qFile[kind]=i; }
+function bindQual(){
+  const o=$('#qOpen'); if(o) o.onclick=()=>{ state.mode='qualite'; Q.msg=''; window.scrollTo(0,0); render(); loadQual(); };
+  const f=$('#qForm'); if(!f) return; const by=v=>Q.rows.find(x=>x.id===+v), all=(s,fn)=>document.querySelectorAll(s).forEach(fn);
+  const who=n=>{ try{ if(n) localStorage.setItem('cabane.author',n); }catch(_){} };
+  const act=async(id,body,ok)=>{ if(Q.busy) return false; Q.busy=true; Q.cmsg=null; Q.msg=''; render(); let good=false;
+    try{ const a=await qPost(body); good=true; if(id){ delete Q.d[id]; Q.cmsg=[id,t(ok)]; } else Q.msg=t(ok); if(document.activeElement) document.activeElement.blur(); while(Q.loading) await new Promise(r=>setTimeout(r,100)); await loadQual(); Q.busy=false; return a; }
+    catch(e){ if(id) Q.cmsg=[id,e.message]; else Q.msg=e.message; if(!good&&id&&/déjà|already|introuvable|not found/.test(e.message)) loadQual(); }
+    finally{ Q.busy=false; render(); } return false; };
+  const fd=(o,p)=>{ const d=new FormData(); for(const k in o) if(o[k]!=null&&o[k]!=='') d.append(k,o[k]); d.append('client_id',p.cid); d.append('taken_at',new Date(p.at).toISOString()); d.append('photo',p.blob,'photo.jpg'); d.append('thumb',p.thumb,'thumb.jpg'); return d; };
+  f.querySelectorAll('[data-qf]').forEach(g=>g.onclick=e=>{ const b=e.target.closest('button'); if(!b) return; const k=g.dataset.qf; Q.form[k]=Q.form[k]===b.dataset.v&&/shelf|position/.test(k)?null:b.dataset.v; Q.msg=''; render(); });
+  f.querySelectorAll('[data-qi]').forEach(i=>i.oninput=()=>{ Q.form[i.dataset.qi]=i.value; const er=qErr(); f.querySelector('.go').disabled=!!er; $('#qNeed').textContent=er; });
+  all('[data-qcam]',b=>b.onclick=()=>{ const [k,j]=b.dataset.qcam.split('|'); Q.job=j; qFile[k].click(); });
+  f.onsubmit=async e=>{ e.preventDefault(); if(qErr()||Q.prep||Q.busy) return; const F=Q.form; who(F.author);
+    const a=await act(null,fd({kind:'new',room:F.room,defect:F.k,severity:F.sev,shelf:F.shelf,position:F.position,note:(F.note||'').trim(),author:(F.author||'').trim()},F.ph),'Cas envoyé au chef de culture ✓'); if(!a) return;
+    URL.revokeObjectURL(F.ph.url); if(Q.form===F) Q.form={room:F.room,sev:'2',author:F.author}; Q.open=a.case.id; render(); const el=$('#q'+a.case.id); if(el) el.scrollIntoView({block:'center'}); };
+  all('[data-qopen]',b=>b.onclick=()=>{ Q.open=Q.open===+b.dataset.qopen?null:+b.dataset.qopen; Q.del=null; render(); });
+  all('[data-qa]',i=>i.oninput=()=>{ const [id,k]=i.dataset.qa.split('|'), x=by(id); (Q.d[x.id]=Q.d[x.id]||{})[k]=i.value; });
+  const adv=(x,none)=>{ const s=qSuggest(x.k,x.c), d=Q.d[x.id]; if(!none&&!d.act.trim()){ $('#qAdvMsg').textContent=t('Écrivez l’action à faire.'); return; } who(d.by);
+    act(x.id,{kind:'advice',id:x.id,by:d.by,none,suggested:s,...(none?{act:'Ne rien changer. Cas témoin.'}:{cause:d.cause,act:d.act,exp:d.exp,ok:s?['cause','act','exp'].every(k=>d[k].trim()===s[k]):null})},'Conseil enregistré ✓'); };
+  all('[data-qadv]',b=>b.onclick=()=>adv(by(b.dataset.qadv),false));
+  all('[data-qnone]',b=>b.onclick=()=>adv(by(b.dataset.qnone),true));
+  all('[data-qres]',b=>b.onclick=async()=>{ const [id,v]=b.dataset.qres.split('|'), p=Q.ci[id], d=Q.d[id]||{}; if(!p) return; who(d.by);
+    if(await act(+id,fd({kind:'check',id,result:v,note:(d.cn||'').trim(),by:d.by},p),'Contrôle enregistré ✓')){ URL.revokeObjectURL(p.url); delete Q.ci[id]; render(); } });
+  all('[data-qagain]',b=>b.onclick=async()=>{ const id=+b.dataset.qagain, a=await act(id,{kind:'again',parent:id,client_id:qUuid(),author:sugWho()},'Cas envoyé au chef de culture ✓'); if(a){ Q.open=a.case.id; render(); } });
+  all('[data-qdel]',b=>b.onclick=async()=>{ const id=+b.dataset.qdel; if(Q.del!==id){ Q.del=id; render(); return; } Q.del=null; if(await act(id,{kind:'delete',id},'')){ Q.open=null; render(); } });
+}
+window.addEventListener('beforeunload', e=>{ if(Q.form.ph||Object.keys(Q.ci).length) e.preventDefault(); });
 function bind(){
   document.querySelectorAll('[data-room]').forEach(el=>el.addEventListener('click', ()=>{ if(!state.room) state.mode = state.view==='arrosage' ? 'arrosage' : 'climat'; state.room=el.dataset.room; window.scrollTo(0,0); render(); }));
   document.querySelectorAll('#days button').forEach(b=>b.addEventListener('click', ()=>{ state.days=+b.dataset.days; try{localStorage.setItem('cabane.days',state.days);}catch(e){} load(true); }));
   const on=document.querySelector('#pill button.on'); if(on) on.scrollIntoView({inline:'center',block:'nearest'});
   const lo=$('#logout'); if(lo) lo.addEventListener('click', e=>{ e.preventDefault(); logout(); });
   bindObs();
+  bindQual();
   bindSug();
   bindCharts();
 }
-$('#backBtn').addEventListener('click', ()=>{ if(state.room && state.mode==='terrain'){ state.mode='climat'; window.scrollTo(0,0); render(); return; } if(!state.room && VD.cur){ VD.cur=null; window.scrollTo(0,0); render(); return; } state.room=null; render(); });
+$('#backBtn').addEventListener('click', ()=>{ if(state.room && (state.mode==='terrain'||state.mode==='qualite'&&qIs(state.room))){ state.mode='climat'; window.scrollTo(0,0); render(); return; } if(!state.room && VD.cur){ VD.cur=null; window.scrollTo(0,0); render(); return; } state.room=null; render(); });
 document.querySelectorAll('#tabs button').forEach(b=>b.addEventListener('click', ()=>{ VD.cur=null; }));
 $('#refreshBtn').addEventListener('click', ()=>{ load(true); if(state.view==='volees'){ loadVol(true); if(VD.cur) loadVD(true); } });
 function setLang(l){ LANG=l; try{localStorage.setItem('cabane.lang',l);}catch(e){} document.documentElement.lang=l;
@@ -1256,7 +1391,7 @@ function showLogin(){
   $('#loginForm').addEventListener('submit', e=>{ e.preventDefault(); const v=$('#pw').value.trim(); if(!v) return; KEY=v; try{localStorage.setItem('cabane.key',KEY);}catch(e){} state.loginError=''; $('#tabs').classList.remove('hidden'); load(); });
   setTimeout(()=>{ const i=$('#pw'); if(i) i.focus(); },50);
 }
-function logout(){ KEY=''; state.data=null; try{localStorage.removeItem('cabane.key');}catch(e){} showLogin(); }
+function logout(){ KEY=''; Q.rows=[]; state.data=null; try{localStorage.removeItem('cabane.key');}catch(e){} showLogin(); }
 if(!KEY) showLogin(); else load();
 })();
 </script>
