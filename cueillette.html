@@ -275,14 +275,20 @@ async function load(){
 // Rendement : lignes Ridder erronées exclues (grafana.pick_room_clean) ; repli sur les chiffres bruts si absents
 // Facteur pesée (pesée Condi ÷ Ridder) par couleur, réglable dans l'onglet : brun = H09–H12, blanc = les autres salles
 const BRUN=new Set(['H09','H10','H11','H12']);
-const pesF = room => BRUN.has(room)?state.bf:state.wf;
-const yRows = () => ((state.data.clean&&state.data.clean.length)?state.data.clean:state.data.rooms).map(r=>{ const f=pesF(r.room); return {...r,kg0:r.kg,kg:r.kg==null?r.kg:r.kg*f,g_avg:r.g_avg==null?r.g_avg:r.g_avg*f}; });
+// Anciens facteurs bruns figés : f s'applique aux jours de cueille avant « avant » ; au-delà = facteur réglé dans l'onglet.
+// Pour recaler sans changer l'historique : ajouter ici l'ancien facteur, changer bf dans state, et ajouter une ligne dans fancom.facteurs_pesee.
+const BF_HIST=[{avant:'2026-12-28',f:0.93}];
+const BF_CUT=BF_HIST[BF_HIST.length-1].avant;
+const bfOn = day => { const h=BF_HIST.find(x=>day<x.avant); return h?h.f:state.bf; };
+const pesF = (room,day) => BRUN.has(room)?bfOn(day):state.wf;
+const bfTxt = (a,b) => { const x=fmt.n(bfOn(a),2), y=fmt.n(bfOn(b),2); return x===y?x:`${x} puis ${y} à partir du ${fmt.dm(BF_CUT)}`; };
+const yRows = () => ((state.data.clean&&state.data.clean.length)?state.data.clean:state.data.rooms).map(r=>{ const f=pesF(r.room,r.day); return {...r,kg0:r.kg,kg:r.kg==null?r.kg:r.kg*f,g_avg:r.g_avg==null?r.g_avg:r.g_avg*f}; });
 const roomsOf = day => state.data.rooms.filter(r=>r.day===day).sort((a,b)=>roomOrder(a.room)-roomOrder(b.room));
 // Cueillette du jour : mêmes chiffres que l'onglet Rendement (pick_room_clean × facteur pesée) ;
 // repli sur le brut Ridder × facteur si la salle-jour n'est pas encore nettoyée
 function roomsClean(day){
   const cl=new Map((state.data.clean||[]).filter(c=>c.day===day).map(c=>[c.room,c]));
-  return roomsOf(day).map(r=>{ const c=cl.get(r.room), f=pesF(r.room), b=c||r;
+  return roomsOf(day).map(r=>{ const c=cl.get(r.room), f=pesF(r.room,day), b=c||r;
     const kg=b.kg==null?null:b.kg*f, mush=b.mush;
     return {...r, n:b.n, mush, kg, g_avg:b.g_avg==null?null:b.g_avg*f, kg_raw:r.kg, kg_h:r.hours&&kg!=null?kg/r.hours:null, per_min:r.hours?mush/r.hours/60:null, f, cleaned:!!c, bad_cnt:c?c.bad_cnt||0:0, bad_w:c?c.bad_w||0:0}; });
 }
@@ -346,11 +352,24 @@ function calBars(n){
   return `<div style="margin-top:6px">${n.map((v,i)=>`<div class="hbar hb2"><span>${CAL[i]} mm</span><div class="bw"><i style="width:${(100*(v/tot)/mx).toFixed(1)}%;background:${CALC[i]}"></i></div><span class="pc">${(100*v/tot).toFixed(0)} %</span></div>`).join('')}</div>`;
 }
 // cumul de la culture depuis la volée 1, jusqu'au jour affiché (chiffres nettoyés ; kg × facteur pesée ; surface de l'onglet Rendement)
-function cumBlock(st,room){
+// kg corrigés par volée : part cueillie avant BF_CUT à l'ancien facteur, le reste au facteur actuel.
+// On remonte les cumuls de la salle jusqu'au dernier jour avant BF_CUT ; un cumul plus grand en remontant = culture précédente.
+function cumKg(st,room,day){
+  const f=pesF(room,day), out=new Map(st.cum.map(c=>[c[0],(c[2]||0)*f]));
+  if(!BRUN.has(room)||day<BF_CUT) return out;
+  let tot=sum(st.cum,c=>c[1]);
+  for(let x=addDays(day,-1), i=0; i<62; x=addDays(x,-1), i++){
+    const s=state.data.stages.get(x+'|'+room); if(!s||!s.cum.length) continue;
+    const t=sum(s.cum,c=>c[1]); if(t>tot) break; tot=t;
+    if(x<BF_CUT){ const g=pesF(room,x); s.cum.forEach(c=>{ if(out.has(c[0])) out.set(c[0],out.get(c[0])+(c[2]||0)*(g-f)); }); break; }
+  }
+  return out;
+}
+function cumBlock(st,room,day){
   if(!st||!st.cum.length) return '';
-  const a=state.yarea, f=pesF(room), by=new Map(st.cum.map(c=>[c[0],c]));
-  const cell=(l,m,kg,cls)=>`<div class="${cls||''}"><div class="l">${l}</div><div class="v">${m!=null?fmt.n(m/a):'–'}</div><div class="k">${kg!=null?fmt.n(kg*f/a,1)+' kg/m²':'&nbsp;'}</div></div>`;
-  return `<div class="cum"><div class="small muted">Rendement cumulé depuis la volée 1 · champignons/m²</div><div class="g">${[1,2,3].map(n=>{ const c=by.get(n); return cell('V'+n,c?c[1]:null,c?c[2]:null); }).join('')}${cell('TOTAL',sum(st.cum,c=>c[1]),sum(st.cum,c=>c[2]),'tot')}</div></div>`;
+  const a=state.yarea, kc=cumKg(st,room,day), by=new Map(st.cum.map(c=>[c[0],c]));
+  const cell=(l,m,kg,cls)=>`<div class="${cls||''}"><div class="l">${l}</div><div class="v">${m!=null?fmt.n(m/a):'–'}</div><div class="k">${kg!=null?fmt.n(kg/a,1)+' kg/m²':'&nbsp;'}</div></div>`;
+  return `<div class="cum"><div class="small muted">Rendement cumulé depuis la volée 1 · champignons/m²</div><div class="g">${[1,2,3].map(n=>{ const c=by.get(n); return cell('V'+n,c?c[1]:null,c?kc.get(n):null); }).join('')}${cell('TOTAL',sum(st.cum,c=>c[1]),sum([...kc.values()]),'tot')}</div></div>`;
 }
 function roomCard(r){
   // volée + jour de volée (fancom.volees_cache, J1 = 1er jour de cueille de la volée) et consigne = activité du pointage Ridder (part des heures, ordre chronologique, < 5 % masqué) ; absents si la base ne les envoie pas
@@ -360,7 +379,7 @@ function roomCard(r){
   return `<div class="rc" data-room="${r.room}" style="cursor:pointer"><div class="top st"><span class="name">${r.room}</span><span class="fj">${st&&st.flush?`F${st.flush}J${st.fday}`:''}</span><span class="kg">${fmt.n(r.kg)} <small>kg</small></span></div>
     <div class="small muted" style="margin-top:2px">${fmt.n(r.pickers)} cueilleur${r.pickers>1?'s':''} · ${fmt.n(r.hours,1)} h</div>
     <div class="vals"><span>Champ./m² <b>${fmt.n(r.mush/state.yarea)}</b></span><span>Kg/h <b>${fmt.n(r.kg_h,1)}</b></span><span>Champ./min <b>${fmt.n(r.per_min,1)}</b></span><span>g moyen <b>${fmt.n(r.g_avg,1)}</b></span><span>Diamètre moyen <b>${fmt.n(diam(r.n),1)} mm</b></span></div>${cons}
-    ${calBars(r.n)}${r.f!=null?`<div class="small muted" style="margin-top:4px">${r.cleaned?'Nettoyé':'Brut Ridder'} · pesée × ${fmt.n(r.f,2)}${r.cleaned&&r.kg_raw!=null?` · Ridder brut ${fmt.n(r.kg_raw)} kg`:''}${r.bad_w?` · poids écarté sur ${r.bad_w} ligne${r.bad_w>1?'s':''}`:''}${r.bad_cnt?` · comptage écarté sur ${r.bad_cnt} ligne${r.bad_cnt>1?'s':''}`:''}</div>`:''}${r.not_sorting?`<div class="small" style="color:var(--crit);margin-top:4px">${r.not_sorting} ligne${r.not_sorting>1?'s':''} sans tri</div>`:''}<div class="small" style="color:var(--brown);text-align:right;margin-top:4px">Détail par ligne ›</div>${cumBlock(st,r.room)}</div>`;
+    ${calBars(r.n)}${r.f!=null?`<div class="small muted" style="margin-top:4px">${r.cleaned?'Nettoyé':'Brut Ridder'} · pesée × ${fmt.n(r.f,2)}${r.cleaned&&r.kg_raw!=null?` · Ridder brut ${fmt.n(r.kg_raw)} kg`:''}${r.bad_w?` · poids écarté sur ${r.bad_w} ligne${r.bad_w>1?'s':''}`:''}${r.bad_cnt?` · comptage écarté sur ${r.bad_cnt} ligne${r.bad_cnt>1?'s':''}`:''}</div>`:''}${r.not_sorting?`<div class="small" style="color:var(--crit);margin-top:4px">${r.not_sorting} ligne${r.not_sorting>1?'s':''} sans tri</div>`:''}<div class="small" style="color:var(--brown);text-align:right;margin-top:4px">Détail par ligne ›</div>${cumBlock(st,r.room,r.day)}</div>`;
 }
 // ---------- détail d'une salle : lignes et salariés sur les N dernières heures ----------
 async function loadLines(){
@@ -411,7 +430,7 @@ function viewJour(){
   const pk=pickersClean(state.day, rows);
   let h=`<div class="daynav"><button id="prevDay" ${i<=0?'disabled':''}>‹</button><div class="d">${esc(fmt.dayLong(state.day))}</div><button id="nextDay" ${i>=list.length-1?'disabled':''}>›</button></div>`;
   h+=kpis(t, new Set(pk.map(p=>p.no)).size||null, true, 'Kg corrigés');
-  if(rows.length) h+=`<p class="help">Chiffres nettoyés et recalés sur la pesée, identiques à l'onglet Rendement : lignes Ridder erronées exclues, kg × ${fmt.n(state.wf,2)} en blanc, × ${fmt.n(state.bf,2)} en brun (H09–H12). Kg des cueilleurs recalés au prorata de leur salle.${rows.some(r=>!r.cleaned)?' Salles marquées « Brut Ridder » : pas encore nettoyées, seul le facteur pesée est appliqué.':''}</p>`;
+  if(rows.length) h+=`<p class="help">Chiffres nettoyés et recalés sur la pesée, identiques à l'onglet Rendement : lignes Ridder erronées exclues, kg × ${fmt.n(state.wf,2)} en blanc, × ${bfTxt(state.day,state.day)} en brun (H09–H12). Kg des cueilleurs recalés au prorata de leur salle.${rows.some(r=>!r.cleaned)?' Salles marquées « Brut Ridder » : pas encore nettoyées, seul le facteur pesée est appliqué.':''}</p>`;
   h+=`<div class="sec">Par salle</div>`+ (rows.length? rows.map(roomCard).join('') : '<div class="empty">Pas de cueillette ce jour</div>');
   if(pk.length){ h+=`<div class="sec">Cueilleurs du jour (${pk.length})</div><div class="card" style="padding:4px 10px"><table class="w p"><thead><tr><th>Nom</th><th>H</th><th>Kg</th><th>Kg/h</th><th>vs salle</th></tr></thead><tbody>${pk.map(p=>`<tr data-picker="${p.no}"><td class="nm">${esc(p.name)}<small>${p.no} · ${esc(p.rooms||'')}</small></td><td>${fmt.n(p.hours,1)}</td><td>${fmt.n(p.kg)}</td><td>${fmt.n(p.kg_h,1)}</td><td><span class="vs" style="background:${vsColor(p.vs)}">${p.vs!=null?fmt.n(p.vs):'–'}</span></td></tr>`).join('')}</tbody></table></div>`; }
   return h;
@@ -537,7 +556,9 @@ function viewPlanning(){
 // ---------- Rendement cumulé (kg et kg/m²) ----------
 const addDays=(d,n)=>{ const x=new Date(d+'T12:00:00'); x.setDate(x.getDate()+n); return x.toISOString().slice(0,10); };
 const dayDiff=(a,b)=>Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/864e5);
-function yieldDaysNeeded(){ const d=state.data; const base=state.view==='rendement'?Math.max(state.ydays,35):state.view==='planning'?Math.max(state.ydays,14):state.ydays; if(!d||!state.yend||state.yend>=d.last_day) return base; return base+dayDiff(state.yend,d.last_day); }
+// tant qu'une culture à cheval sur BF_CUT peut être en cueille (6 semaines), charger aussi les 10 jours d'avant (cumul par volée)
+const cutDays=()=>{ const n=dayDiff(BF_CUT,(state.data&&state.data.last_day)||new Date().toISOString().slice(0,10)); return n>=0&&n<=42?n+11:0; };
+function yieldDaysNeeded(){ const d=state.data; const base=Math.max(cutDays(),state.view==='rendement'?Math.max(state.ydays,35):state.view==='planning'?Math.max(state.ydays,14):state.ydays); if(!d||!state.yend||state.yend>=d.last_day) return base; return base+dayDiff(state.yend,d.last_day); }
 // volées (flushes) de la culture en cours à la date de fin : groupes de jours de cueille >= 150 kg séparés par >= 4 jours
 function flushCalc(room,end){
   const d=state.data; const all=yRows().filter(r=>r.room===room&&r.day<=end&&r.mush>0).sort((a,b)=>a.day<b.day?-1:1);
@@ -594,7 +615,7 @@ function viewRendement(){
       <label class="small muted" style="flex:1 1 120px">Facteur pesée blanc<br><input id="ywf" type="number" inputmode="decimal" min="0.1" max="3" step="0.01" value="${state.wf}" style="width:100%;margin-top:3px;padding:7px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--ink);font-size:15px"></label>
       <label class="small muted" style="flex:1 1 120px">Facteur pesée brun<br><input id="ybf" type="number" inputmode="decimal" min="0.1" max="3" step="0.01" value="${state.bf}" style="width:100%;margin-top:3px;padding:7px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--ink);font-size:15px"></label>
     </div>
-    <div class="small muted" style="margin-top:6px">kg Ridder × facteur = kg pesés (pesée Condi ÷ Ridder, à recaler chaque semaine). Brun = H09–H12, blanc = autres salles.</div></div>`;
+    <div class="small muted" style="margin-top:6px">kg Ridder × facteur = kg pesés (pesée Condi ÷ Ridder, à recaler chaque semaine). Brun = H09–H12, blanc = autres salles. Le facteur brun réglé ici s'applique aux cueilles à partir du ${fmt.dm(BF_CUT)} ; avant : × ${fmt.n(BF_HIST[BF_HIST.length-1].f,2)}.</div></div>`;
   h+=`<p class="help">${esc(fmt.day(y.start))} → ${esc(fmt.day(y.end))} · ${state.ydays} jour${state.ydays>1?'s':''} · ${y.nd} jour${y.nd>1?'s':''} de cueillette${state.yroom==='all'?` · ${y.nRooms} salle${y.nRooms>1?'s':''} × ${fmt.n(state.yarea)} m² = <b>${fmt.n(y.surf)} m²</b>`:` · <b>${fmt.n(y.surf)} m²</b>`}${y.partial?` <span style="color:var(--crit)">· données chargées à partir du ${esc(fmt.day(y.fetchedFrom))} seulement (max 62 j)</span>`:''}</p>`;
   h+=`<div class="kpis">
     <div class="kpi"><div class="v">${fmt.n(y.t.kg)}<span class="u">kg</span></div><div class="l">Kg cumulés</div></div>
@@ -611,12 +632,12 @@ function viewRendement(){
   }
   h+=`<div class="sec">Par jour</div><div class="card" style="padding:4px 10px"><table class="w" id="ytable"><thead><tr><th>Jour</th>${state.yroom==='all'?'<th>Salles</th>':''}<th>Kg</th><th>Kg/m²</th><th>Champ./m²</th><th>Σ kg</th><th>Σ kg/m²</th></tr></thead><tbody>${y.per.map(p=>`<tr${p.kg?'':' class="muted"'}><td style="text-align:left">${esc(fmt.day(p.day))}</td>${state.yroom==='all'?`<td>${esc(p.rooms.join(' '))}</td>`:''}<td>${p.kg?fmt.n(p.kg):'–'}</td><td>${p.kg?fmt.n(p.kgm2,2):'–'}</td><td>${p.mush?fmt.n(p.mush/y.surf):'–'}</td><td>${fmt.n(p.cum)}</td><td>${fmt.n(p.cumm2,2)}</td></tr>`).join('')}<tr style="font-weight:700"><td style="text-align:left">Total</td>${state.yroom==='all'?'<td></td>':''}<td>${fmt.n(y.t.kg)}</td><td>${fmt.n(y.t.kg/y.surf,2)}</td><td>${fmt.n(y.t.mush/y.surf)}</td><td>${fmt.n(y.t.kg)}</td><td>${fmt.n(y.t.kg/y.surf,2)}</td></tr></tbody></table></div>`;
   h+=`<div class="row" style="gap:8px;margin-top:10px"><button class="btn" id="ycsv" style="flex:1">Exporter CSV</button>${(navigator.share)?`<button class="btn" id="yshare" style="flex:1">Partager</button>`:''}</div>`;
-  h+=`<p class="help">${(d.clean&&d.clean.length)?`Chiffres nettoyés : lignes Ridder erronées exclues — comptage : plus de 20 % du temps « sans comptage » ou en erreur (${sum(y.rows,r=>r.bad_cnt||0)} ligne(s)-jour(s) sur la période) ; poids : ligne qui ne trie pas, tout dans un seul calibre ou calibre non saisi (${sum(y.rows,r=>r.bad_w||0)} de plus). Champignons extrapolés aux heures de la salle à partir des lignes valides ; kg = champignons × poids moyen des lignes valides (sinon moyenne de la souche sur la semaine).`:'Kg estimés Ridder (comptage × poids par calibre).'} Kg recalés sur la pesée : × ${fmt.n(state.wf,2)} en blanc, × ${fmt.n(state.bf,2)} en brun (H09–H12) ; g/champignon recalé de même, champignons/m² inchangés. kg/m² = kg ÷ surface${state.yroom==='all'?' (surface par salle × salles cueillies sur la période)':''}. Export CSV : séparateur « ; », virgule décimale — à joindre au dossier de fin de culture (cook-out).</p>`;
+  h+=`<p class="help">${(d.clean&&d.clean.length)?`Chiffres nettoyés : lignes Ridder erronées exclues — comptage : plus de 20 % du temps « sans comptage » ou en erreur (${sum(y.rows,r=>r.bad_cnt||0)} ligne(s)-jour(s) sur la période) ; poids : ligne qui ne trie pas, tout dans un seul calibre ou calibre non saisi (${sum(y.rows,r=>r.bad_w||0)} de plus). Champignons extrapolés aux heures de la salle à partir des lignes valides ; kg = champignons × poids moyen des lignes valides (sinon moyenne de la souche sur la semaine).`:'Kg estimés Ridder (comptage × poids par calibre).'} Kg recalés sur la pesée : × ${fmt.n(state.wf,2)} en blanc, × ${bfTxt(y.start,y.end)} en brun (H09–H12) ; g/champignon recalé de même, champignons/m² inchangés. kg/m² = kg ÷ surface${state.yroom==='all'?' (surface par salle × salles cueillies sur la période)':''}. Export CSV : séparateur « ; », virgule décimale — à joindre au dossier de fin de culture (cook-out).</p>`;
   return h;
 }
 function yieldCsv(){
   const y=yieldCalc(); const num=(v,d)=>(v==null||isNaN(v))?'':Number(v).toFixed(d).replace('.',',');
-  const lines=[`salle;debut;fin;jours;surface_m2;facteur_blanc;facteur_brun;kg_total;kg_m2_total`, `${state.yroom==='all'?'Toutes':state.yroom};${y.start};${y.end};${state.ydays};${num(y.surf,0)};${num(state.wf,2)};${num(state.bf,2)};${num(y.t.kg,1)};${num(y.t.kg/y.surf,3)}`, '', 'jour;salles;champignons;heures;kg;kg_m2;cumul_kg;cumul_kg_m2'];
+  const lines=[`salle;debut;fin;jours;surface_m2;facteur_blanc;facteur_brun;kg_total;kg_m2_total`, `${state.yroom==='all'?'Toutes':state.yroom};${y.start};${y.end};${state.ydays};${num(y.surf,0)};${num(state.wf,2)};${bfTxt(y.start,y.end)};${num(y.t.kg,1)};${num(y.t.kg/y.surf,3)}`, '', 'jour;salles;champignons;heures;kg;kg_m2;cumul_kg;cumul_kg_m2'];
   y.per.forEach(p=>lines.push(`${p.day};${p.rooms.join(' ')};${Math.round(p.mush||0)};${num(p.hours,2)};${num(p.kg,1)};${num(p.kgm2,3)};${num(p.cum,1)};${num(p.cumm2,3)}`));
   const f=state.yroom==='all'?null:flushCalc(state.yroom,y.end);
   if(f){ lines.push('','volee;debut;fin;jours_cueille;kg;kg_m2;champignons_m2;g_champignon;diametre_mm'); f.flushes.forEach(x=>lines.push(`F${x.no};${x.first};${x.last};${x.days};${num(x.t.kg,1)};${num(x.t.kg/state.yarea,3)};${num(x.t.mush/state.yarea,1)};${num(x.t.g,1)};${num(diam(x.t.n),1)}`)); }

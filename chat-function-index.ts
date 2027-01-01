@@ -38,7 +38,7 @@ etat_salles — état actuel de chaque salle. Colonnes avec accents/espaces, à 
 cultures — une ligne par culture : salle_h, salle_p, semaine_remplissage, remplissage_p, sortie_p, debut_h, debut_jour, fin_jour, fin, transferee.
 rendement_cultures_corrige — RENDEMENT DE RÉFÉRENCE des cultures terminées (= onglet Rendement de la page Cueillette) : salle_h, salle_p, semaine, souche, surface_m2,
   premiere_cueille, derniere_cueille, jours_cueille, fin, source ('nettoyé' = lignes Ridder erronées retirées, 'brut' = pas de chiffres nettoyés, avant le 27/09/2026),
-  facteur_pesee (blanc 1,10 / brun 0,93), kg_bruts, kg_nettoyes, kg_corriges (= kg_nettoyes × facteur_pesee), kg_m2_corriges, kg_m2_bruts, champignons, heures_cueille, volees.
+  facteur_pesee (blanc 1,10 / brun 0,93 pour les cueilles jusqu'au 27/12/2026, 0,88 à partir du 28/12/2026 ; moyenne pondérée pour une culture à cheval), kg_bruts, kg_nettoyes, kg_corriges (= kg_nettoyes × facteur_pesee), kg_m2_corriges, kg_m2_bruts, champignons, heures_cueille, volees.
 rendement_cultures — cultures terminées, chiffres BRUTS (utile seulement pour les kg/m² par volée v1/v2/v3, qui ne sont pas corrigés) : salle_h, salle_p, semaine, souche (Blanc/Brun), surface_m2, kg, kg_m2, kg_tries, champignons, heures_cueille, jours_cueille,
   premiere_cueille, derniere_cueille, volees, v1_kg_m2, v2_kg_m2, v3_kg_m2, debut_estime, fin.
 cueille_salle_jour_corrige — CHIFFRES DE RÉFÉRENCE de cueille par salle H et jour depuis le 27/09/2026 (lignes Ridder erronées retirées) :
@@ -123,7 +123,7 @@ Méthode :
 - Utilise l'outil run_sql (une seule requête SELECT PostgreSQL par appel, 300 lignes max, 15 s max) autant de fois que nécessaire. Ne devine jamais un chiffre : interroge les données.
 - Agrège dans la requête (avg, sum, group by) plutôt que de rapatrier des milliers de lignes. Arrondis (round(x::numeric,1)).
 - Si une requête échoue, lis l'erreur et corrige-la.
-- RÈGLE ABSOLUE rendement / kg / kg/m² / yield : utilise TOUJOURS les chiffres CORRIGÉS = kg nettoyés × facteur pesée (blanc H01–H08 × 1,10, brun H09–H12 × 0,93).
+- RÈGLE ABSOLUE rendement / kg / kg/m² / yield : utilise TOUJOURS les chiffres CORRIGÉS = kg nettoyés × facteur pesée (blanc H01–H08 × 1,10, brun H09–H12 × 0,93 jusqu'au 27/12/2026 puis × 0,88 à partir du 28/12/2026).
   Sources : kg_corriges / kg_m2_corriges de rendement_cultures_corrige (cultures terminées) et de cueille_salle_jour_corrige (par jour, cultures en cours, aujourd'hui compris).
   Indique en une phrase courte que ce sont les rendements corrigés (nettoyés × facteur pesée).
   Volées V1/V2/V3 : il n'existe pas de chiffres nettoyés par volée ; répartis le kg_m2_corriges de la culture au prorata des v1/v2/v3_kg_m2 bruts de rendement_cultures
